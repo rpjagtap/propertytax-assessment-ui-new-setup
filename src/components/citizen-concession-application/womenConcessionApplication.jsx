@@ -1,6 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import html2canvas from "html2canvas";
+import { jsPDF } from "jspdf";
 import {
+  getAllZone,
   getPropertyDetailsForTransfer,
   submitConcessionApplication,
 } from "../../services/assessment-services";
@@ -9,19 +12,52 @@ import {
 const AFFIDAVIT_URL = "/Docs/AFFIDAVIT_MAHILA.pdf";
 // const AFFIDAVIT_URL = "/E/AFFIDAVIT_MAHILA.pdf";
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const normalizePropertyCode = (value) => String(value ?? "").trim().toLowerCase().replace(/\.0+$/, "").replace(/\s+/g, "");
 const REQUIRED_DOCUMENTS = [
   { id: 1, name: "Aadhaar Card" },
   { id: 2, name: "PAN Card" },
   { id: 3, name: "Self-declaration Affidavit" },
 ];
 const formatValue = (value) => (value === null || value === undefined || value === "" ? "—" : value);
+const formatDecimalValue = (value) => {
+  if (value === null || value === undefined || value === "") return "—";
+  const number = Number(value);
+  return Number.isFinite(number) ? number.toFixed(1) : value;
+};
+const normalizePropertyDetails = (details, requestedCode) => {
+  const propertyDetails = details?.data || details;
+  if (!propertyDetails || typeof propertyDetails !== "object") return propertyDetails;
+  return {
+    ...propertyDetails,
+    propertyCode: propertyDetails.propertyCode || propertyDetails.propertycode || propertyDetails.propertyNo || requestedCode,
+  };
+};
+const getNestedTotal = (property, field, ...fallbackFields) => {
+  const rows = property?.propertyDetailsROLst;
+  if (Array.isArray(rows) && rows.length) {
+    const aliases = field === "ratableValue" ? ["ratableValue", "rateableValue", "rVValue"] : ["area", "totalArea", "propertyArea", "builtUpArea"];
+    const values = rows.map((row) => aliases.map((key) => row?.[key]).find((value) => value !== null && value !== undefined && value !== ""));
+    if (values.some((value) => value !== undefined)) return values.reduce((sum, value) => sum + (Number(value) || 0), 0);
+  }
+  const keys = field === "ratableValue"
+    ? [...fallbackFields, "ratableValueSum", "rateableValueSum", "ratableValuesum", "totalRatableValue"]
+    : [...fallbackFields, "totalArea", "areaSum", "totalAreaSum", "propertyArea", "builtUpArea"];
+  return keys.map((key) => property?.[key]).find((value) => value !== null && value !== undefined && value !== "");
+};
 
 export default function WomenConcessionApplication({ onBack }) {
   const [searchParams] = useSearchParams();
   const propertyCode = searchParams.get("propertyCode") || "";
   const [step, setStep] = useState(1);
   const [property, setProperty] = useState(null);
+  const [affidavitProperties, setAffidavitProperties] = useState([]);
+  const [additionalPropertyCode, setAdditionalPropertyCode] = useState("");
+  const [fetchingAdditionalProperty, setFetchingAdditionalProperty] = useState(false);
+  const [zones, setZones] = useState([]);
   const [email, setEmail] = useState("");
+  const [affidavitMode, setAffidavitMode] = useState("upload");
+  const affidavitRef = useRef(null);
+  const [digitalSignature, setDigitalSignature] = useState("");
   const [documents, setDocuments] = useState(() =>
     REQUIRED_DOCUMENTS.map((document) => ({ ...document, file: null, documentBase64: "", previewUrl: "" }))
   );
@@ -41,8 +77,12 @@ export default function WomenConcessionApplication({ onBack }) {
     setLoading(true);
     setError("");
     getPropertyDetailsForTransfer({ propertyCode: propertyCode.trim() })
-      .then((details) => {
-        if (active) setProperty(details);
+      .then((response) => {
+        if (active) {
+          const details = normalizePropertyDetails(response, propertyCode.trim());
+          setProperty(details);
+          setAffidavitProperties(details ? [details] : []);
+        }
       })
       .catch((requestError) => {
         if (active) setError(requestError?.response?.data?.message || "Could not load property details. Please try again.");
@@ -53,6 +93,17 @@ export default function WomenConcessionApplication({ onBack }) {
     return () => { active = false; };
   }, [propertyCode]);
 
+  useEffect(() => {
+    let active = true;
+    getAllZone().then((result) => {
+      if (active && Array.isArray(result)) setZones(result);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const zoneName = property?.zoneName || property?.zone ||
+    zones.find((zone) => String(zone.value ?? zone.zoneKey ?? zone.key) === String(property?.zoneKey))?.label ||
+    zones.find((zone) => String(zone.value ?? zone.zoneKey ?? zone.key) === String(property?.zoneKey))?.zoneName;
   const continueToDocuments = (event) => {
     event.preventDefault();
     if (!property) return;
@@ -62,6 +113,40 @@ export default function WomenConcessionApplication({ onBack }) {
     }
     setError("");
     setStep(2);
+  };
+
+  const fetchAdditionalProperty = async () => {
+    const requestedCode = additionalPropertyCode.trim();
+    if (!requestedCode) {
+      setError("Enter the property code to fetch its details.");
+      return;
+    }
+    const normalizedRequestedCode = normalizePropertyCode(requestedCode);
+    if (affidavitProperties.some((item) => normalizePropertyCode(item.propertyCode) === normalizedRequestedCode) ||
+      normalizePropertyCode(property?.propertyCode || propertyCode) === normalizedRequestedCode) {
+      setError("This property is already included in the affidavit.");
+      return;
+    }
+    setFetchingAdditionalProperty(true);
+    setError("");
+    try {
+      const response = await getPropertyDetailsForTransfer({ propertyCode: requestedCode });
+      const details = normalizePropertyDetails(response, requestedCode);
+      if (!details || typeof details !== "object" || !(details.propertyCode || details.propertyName || details.propertyDetailsROLst)) {
+        throw new Error("No property details were found for that property code.");
+      }
+      const fetchedCode = normalizePropertyCode(details.propertyCode || requestedCode);
+      if (affidavitProperties.some((item) => normalizePropertyCode(item.propertyCode) === fetchedCode) ||
+        normalizePropertyCode(property?.propertyCode || propertyCode) === fetchedCode) {
+        throw new Error("This property is already included in the affidavit.");
+      }
+      setAffidavitProperties((current) => [...current, details]);
+      setAdditionalPropertyCode("");
+    } catch (fetchError) {
+      setError(fetchError?.response?.data?.message || fetchError?.message || "Could not fetch property details. Please try again.");
+    } finally {
+      setFetchingAdditionalProperty(false);
+    }
   };
 
   const selectFile = (index, event) => {
@@ -108,7 +193,34 @@ export default function WomenConcessionApplication({ onBack }) {
     reader.readAsDataURL(selected);
   };
 
-  const allDocumentsReady = documents.every((document) => document.documentBase64);
+  const selectDigitalSignature = (event) => {
+    const selected = event.target.files?.[0];
+    setDigitalSignature("");
+    if (!selected) return;
+    if (!selected.type.startsWith("image/")) {
+      setError("Choose a signature image file (PNG, JPG, or GIF).");
+      event.target.value = "";
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setDigitalSignature(typeof reader.result === "string" ? reader.result : "");
+      setError("");
+    };
+    reader.onerror = () => setError("Could not read the signature image. Please choose it again.");
+    reader.readAsDataURL(selected);
+  };
+
+  const requiredUploadDocuments = documents.filter((document) => affidavitMode === "digital" ? document.id !== 3 : true);
+  const allDocumentsReady = requiredUploadDocuments.every((document) => document.documentBase64);
+  const createDigitalAffidavit = async () => {
+    if (!affidavitRef.current) throw new Error("Could not prepare the digital affidavit. Please try again.");
+    if (document.fonts?.ready) await document.fonts.ready;
+    const canvas = await html2canvas(affidavitRef.current, { scale: 2, backgroundColor: "#ffffff", useCORS: true });
+    const pdf = new jsPDF("p", "mm", "a4");
+    pdf.addImage(canvas.toDataURL("image/png"), "PNG", 0, 0, 210, 297);
+    return pdf.output("datauristring").split(",")[1];
+  };
 
   const startApplication = async () => {
     if (!allDocumentsReady || !consent) return;
@@ -116,6 +228,7 @@ export default function WomenConcessionApplication({ onBack }) {
     setLoading(true);
     setError("");
     try {
+      const digitalAffidavitBase64 = affidavitMode === "digital" ? await createDigitalAffidavit() : "";
       const response = await submitConcessionApplication({
         concessionName: "Women",
         propertyCode: property?.propertyCode || propertyCode,
@@ -127,10 +240,10 @@ export default function WomenConcessionApplication({ onBack }) {
         finalUseType: property?.finalUseType || property?.useType || "",
         zoneKey: property?.zoneKey || "",
         gatKey: property?.gatKey || "",
-        lstDocVOs: documents.map((document) => ({
+        lstDocVOs: documents.filter((document) => affidavitMode === "digital" || document.id !== 3).map((document) => ({
           documentId: document.id,
           documentURLbase64: document.documentBase64,
-        })),
+        })).concat(affidavitMode === "digital" ? [{ documentId: 3, documentURLbase64: digitalAffidavitBase64 }] : []),
       });
       const result = response?.data || response;
       const responseMessage = typeof result === "string"
@@ -151,7 +264,7 @@ export default function WomenConcessionApplication({ onBack }) {
         applicationId: number,
         mobileNumber: result?.mobileNumber || result?.applicantMobile || property?.propertyMobileNo || property?.mobileNo || "—",
         concessionName: result?.concessionName || "Women",
-        status: "ZO-Premukh-Pending",
+        status: "ZonalPending",
       });
     } catch (submitError) {
       setError(
@@ -175,7 +288,14 @@ export default function WomenConcessionApplication({ onBack }) {
         </button>
       </div>
 
-      {error && <div className="cca-flow-alert" role="alert">{error}</div>}
+      {error && (
+        <div className="cca-flow-alert-backdrop">
+          <div className="cca-flow-alert-dialog" role="alertdialog" aria-modal="true" aria-label="Application alert">
+            <button type="button" className="cca-flow-alert-close" aria-label="Close alert" onClick={() => setError("")}>×</button>
+            <p>{error}</p>
+          </div>
+        </div>
+      )}
       {uploadSuccess && <div className="cca-flow-success" role="status">{uploadSuccess}</div>}
       {loading && <p className="cca-flow-status" role="status">{property ? "Submitting your application…" : "Loading property details…"}</p>}
 
@@ -224,13 +344,13 @@ export default function WomenConcessionApplication({ onBack }) {
             <Detail label="Property Code" value={property?.propertyCode || propertyCode} />
             <Detail label="Property Name" value={property?.propertyName || property?.ownerName} />
             <Detail label="Property Address" value={property?.propertyAddress} />
-            <Detail label="Zone" value={property?.zoneName || property?.zone} />
-            <Detail label="Area" value={property?.totalArea || property?.area} />
-            <Detail label="Rateable Value" value={property?.ratableValue || property?.rateableValue} />
+            <Detail label="Zone" value={zoneName} />
+            <Detail label="Area" value={formatDecimalValue(getNestedTotal(property, "area", "totalArea", "area"))} />
+            <Detail label="Rateable Value" value={formatDecimalValue(getNestedTotal(property, "ratableValue", "ratableValue", "rateableValue"))} />
             <Detail label="Use Type" value={property?.finalUseType || property?.useType} />
             <Detail label="Mobile Number" value={property?.propertyMobileNo || property?.mobileNo} />
           </div>
-          <label className="cca-flow-field">
+          <label className="cca-flow-field cca-exserviceman-email">
             Email address <span aria-hidden="true">*</span>
             <input type="email" required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Enter your email address" />
           </label>
@@ -244,11 +364,77 @@ export default function WomenConcessionApplication({ onBack }) {
       {step === 2 && (
         <div className="cca-flow-panel">
           <h2>Required documents</h2>
-          <p className="cca-flow-instructions">Download the self-declaration affidavit, print it, fill it in by hand, sign it, then scan or photograph it and save it as a PDF.</p>
-          <a className="cca-affidavit-link" href={AFFIDAVIT_URL} target="_blank" rel="noreferrer">
+          <p className="cca-flow-instructions">Upload a signed affidavit or complete the digital affidavit below. Aadhaar and PAN card PDFs are required for either option.</p>
+          <div className="cca-affidavit-mode" role="radiogroup" aria-label="Choose affidavit method">
+            <label><input type="radio" name="women-affidavit-mode" checked={affidavitMode === "upload"} onChange={() => setAffidavitMode("upload")} /> Upload signed affidavit</label>
+            <label><input type="radio" name="women-affidavit-mode" checked={affidavitMode === "digital"} onChange={() => setAffidavitMode("digital")} /> Digital affidavit</label>
+          </div>
+          {affidavitMode === "upload" && <a className="cca-affidavit-link" href={AFFIDAVIT_URL} target="_blank" rel="noreferrer">
             <DownloadIcon />
             <span><strong>महिला सवलत योजनेकरिता स्वयंघोषित प्रतिज्ञापत्र</strong><small>Download affidavit form</small></span>
-          </a>
+          </a>}
+          {affidavitMode === "digital" && (
+            <>
+            <div className="cca-property-lookup">
+              <h4>Add another property</h4>
+              <p>Fetch the property details, review them, then add them to the affidavit table.</p>
+              <div className="cca-property-lookup-row">
+                <label className="cca-flow-field">
+                  Property code
+                  <input value={additionalPropertyCode} onChange={(event) => setAdditionalPropertyCode(event.target.value)} placeholder="Enter another property code" />
+                </label>
+                <button type="button" className="cca-flow-secondary" disabled={fetchingAdditionalProperty} onClick={fetchAdditionalProperty}>
+                  {fetchingAdditionalProperty ? "Fetching…" : "Fetch & Add Property"}
+                </button>
+              </div>
+              {affidavitProperties.length > 1 && <p className="cca-affidavit-one-property-note">{affidavitProperties.length} properties are included in the affidavit.</p>}
+            </div>
+            <label className="cca-flow-field">
+              Digital signature image <small>(optional)</small>
+              <input type="file" accept="image/*" onChange={selectDigitalSignature} />
+            </label>
+            <section ref={affidavitRef} className="cca-digital-affidavit" aria-label="Digital affidavit preview">
+              <h3>प्रतिज्ञापत्र</h3>
+              <p>मी श्रीमती <strong>{property?.propertyName || property?.ownerName || "________________"}</strong> वय वर्ष <strong>{property?.ownerAge || property?.age || "______"}</strong> रा. <strong>{property?.propertyAddress || "________________"}</strong></p>
+              <p>सदर प्रतिज्ञापत्र लिहून देते की, पिंपरी चिंचवड महानगरपालिका हद्दीत खालील नमूद केलेप्रमाणे ठिकाणी माझ्या नावे खासगी मिळकत/मिळकती आहेत. या मिळकतीची मनपा कराची नोंद आहे.</p>
+              <table className="cca-digital-affidavit-table">
+                <thead><tr><th>अ.क्र.</th><th>मिळकत क्रमांक</th><th>मालकाचे नाव</th><th>मिळकतीचे विवरण</th><th>क्षेत्रफळ</th></tr></thead>
+                <tbody>{affidavitProperties.flatMap((affidavitProperty, propertyIndex) => {
+                  const rows = affidavitProperty?.propertyDetailsROLst?.length ? affidavitProperty.propertyDetailsROLst : [{}];
+                  return rows.map((row, rowIndex) => ({
+                    key: `${affidavitProperty.propertyCode || propertyIndex}-${row.propertyDetailsKey || row.propertyKey || rowIndex}`,
+                    propertyCode: affidavitProperty?.propertyCode || (propertyIndex === 0 ? propertyCode : "—"),
+                    propertyName: affidavitProperty?.propertyName || affidavitProperty?.ownerName || row.propertyName || row.ownerName || "—",
+                    description: row.subuseTypeName || affidavitProperty?.finalUseType || affidavitProperty?.useType || "—",
+                    area: formatDecimalValue(row.area ?? getNestedTotal(affidavitProperty, "area", "totalArea", "area")),
+                  }));
+                }).map((record, index) => (
+                  <tr key={record.key}>
+                    <td>1.{index + 1}</td>
+                    <td>{record.propertyCode}</td>
+                    <td>{record.propertyName}</td>
+                    <td>{record.description}</td>
+                    <td>{record.area}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+              <p>महानगरपालिकेने महिलांचे नावे असलेल्या एका एका रहिवासी मिळकतीस सामान्य करात ३०% सूट देणे ठरले आहे. वरील नमूद मिळकतीची मिळकत क्रमांक <strong>{property?.propertyCode || propertyCode || "________________"}</strong></p>
+              <p>पत्ता <strong>{property?.propertyAddress || "________________"}</strong> या ठिकाणी मिळकतीची मनपा धोरणानुसार सामान्य करात सूट मिळविण्यासाठी मी अर्ज केला आहे.</p>
+              <p>मिळकत क्रमांक <strong>{property?.propertyCode || propertyCode || "________________"}</strong> व्यतिरिक्त इतर कोणत्याही ठिकाणी मिळकतीत मी महानगरपालिकेच्या मालमत्ता करातील सवलतीचा लाभ घेतलेली नाही अथवा लाभ घेत नाही. याकामी मी प्रतिज्ञापत्र सादर करत आहे. वरील दिलेली माहिती संपूर्णपणे सत्य व बरोबर आहे.</p>
+              <p>वरील मजकूर खोटे अगर असत्य असल्याचे आढळून आल्यास मी भा.दं.वि. कलम १९९(२), १९९ व २०० अन्वये कायदेशीर कारवाईस पात्र राहील याची मला जाणीव आहे. याकरिता मी वरील मजकुराचे सत्यतेकरिता या प्रतिज्ञापत्रावर सही केली आहे.</p>
+              <div className="cca-digital-affidavit-signature">
+                <span><strong>दिनांक -</strong> {new Date().toLocaleDateString("en-IN")}</span>
+                <span><strong>ठिकाण -</strong> पिंपरी चिंचवड</span>
+                <div className="cca-digital-affidavit-signature-sign">
+                  <strong>सही -</strong>
+                  {digitalSignature && <img className="cca-digital-affidavit-signature-image" src={digitalSignature} alt="Applicant digital signature" />}
+                </div>
+                <strong className="cca-digital-affidavit-applicant">श्रीमती {property?.propertyName || property?.ownerName || "________________"}</strong>
+              </div>
+              <p className="cca-digital-affidavit-signoff">प्रतिज्ञापत्र करणारे</p>
+            </section>
+            </>
+          )}
           <div className="cca-doc-table-wrap">
             <table className="cca-doc-table">
               <thead><tr><th>Sr. No.</th><th>Document Name</th><th>Choose PDF</th></tr></thead>
@@ -257,7 +443,9 @@ export default function WomenConcessionApplication({ onBack }) {
                   <td>{index + 1}</td>
                   <td>{document.name}<span className="cca-required-mark"> *</span></td>
                   <td>
-                    <input type="file" accept="application/pdf,.pdf" aria-label={`Choose ${document.name} PDF`} onChange={(event) => selectFile(index, event)} />
+                    {affidavitMode === "digital" && document.id === 3
+                      ? <span>Digital affidavit PDF is generated and attached when you submit.</span>
+                      : <input type="file" accept="application/pdf,.pdf" aria-label={`Choose ${document.name} PDF`} onChange={(event) => selectFile(index, event)} />}
                     {document.previewUrl && (
                       <div className="cca-document-preview">
                         <iframe
@@ -272,6 +460,7 @@ export default function WomenConcessionApplication({ onBack }) {
               ))}</tbody>
             </table>
           </div>
+          {affidavitMode === "digital" && <p className="cca-digital-consent-note">Check the declaration box below to confirm these details and submit your digital affidavit with the application.</p>}
           <label className="cca-consent">
             <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
             <span>मी दिलेली माहिती खरी व अचूक असल्याची खात्री देते.</span>

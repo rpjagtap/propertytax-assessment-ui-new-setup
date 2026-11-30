@@ -221,6 +221,11 @@
 .cca-flow-panel h2 { margin: 0 0 18px; color: var(--teal); font-size: 20px; }
 .cca-flow-status { text-align: center; color: var(--text-soft); }
 .cca-flow-alert { max-width: 880px; margin: 0 auto 16px; padding: 12px 16px; color: #8c1d18; background: #fff0ef; border: 1px solid #f2b8b5; border-radius: 10px; }
+.cca-flow-alert-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 20px; background: rgba(15, 23, 42, .42); }
+.cca-flow-alert-dialog { position: relative; display: grid; place-items: center; width: min(440px, 100%); min-height: 150px; padding: 48px 32px 32px; color: #8c1d18; background: #fff; border: 1px solid #f2b8b5; border-radius: 14px; box-shadow: 0 18px 50px rgba(15, 23, 42, .24); text-align: center; }
+.cca-flow-alert-dialog p { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.6; }
+.cca-flow-alert-close { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; color: #334155; background: #f1f5f9; border: 0; border-radius: 50%; font-size: 26px; line-height: 1; cursor: pointer; }
+.cca-flow-alert-close:hover { background: #e2e8f0; }
 .cca-flow-success { max-width: 880px; margin: 0 auto 16px; padding: 12px 16px; color: #176b43; background: #edf8f1; border: 1px solid #b7dfc5; border-radius: 10px; }
 .cca-property-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; margin-bottom: 20px; }
 .cca-property-detail { display: grid; grid-template-columns: minmax(120px, .8fr) 1.2fr; gap: 12px; padding: 12px 4px; border-bottom: 1px solid #e7efed; }
@@ -350,3 +355,50 @@
   background: #eaf5f4;
 }
 .cca-exserviceman-flow .cca-result-status { color: #8b5b08; }
+
+.cca-exserviceman-options { max-width: 880px; padding: 28px 36px 30px; }
+.cca-exserviceman-options h2 { margin: 0 0 28px; color: #1595df; text-align: center; font-family: 'Noto Sans Devanagari', sans-serif; font-size: 25px; }
+.cca-exserviceman-option-list { max-width: 680px; margin: 0 auto; }
+.cca-exserviceman-option { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 54px; padding: 8px 10px; color: #26343a; font-family: 'Noto Sans Devanagari', sans-serif; font-size: 18px; font-weight: 600; cursor: pointer; }
+.cca-exserviceman-option > span { display: flex; align-items: center; gap: 14px; }
+.cca-exserviceman-arrow { color: #26343a; font-family: sans-serif; font-size: 16px; }
+.cca-exserviceman-option input { width: 17px; height: 17px; flex: none; accent-color: #0e6973; }
+.cca-exserviceman-option-actions { justify-content: center; margin-top: 34px; }
+.cca-exserviceman-option-actions button { min-width: 130px; }
+.cca-exserviceman-email { width: min(100%, 440px); }
+.cca-affidavit-mode { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 16px 0; }
+.cca-affidavit-mode label { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
+.cca-affidavit-mode input { accent-color: #0e6973; }
+.cca-property-lookup { display: grid; gap: 10px; max-width: 700px; margin: 18px auto; padding: 16px; border: 1px solid #d4e5e2; border-radius: 12px; background: #f8fbfa; }
+.cca-property-lookup h4 { margin: 0; color: var(--teal); }
+.cca-property-lookup > p { margin: 0; color: var(--text-soft); font-size: 13px; }
+.cca-property-lookup-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 12px; }
+.cca-property-lookup-row .cca-flow-field { margin-top: 0; }
+.cca-property-lookup-row button { min-height: 42px; }
+.cca-affidavit-one-property-note { margin-top: 14px !important; font-size: 11px; font-weight: 700; }
+.cca-digital-affidavit { width: min(100%, 700px); min-height: 760px; margin: 18px auto; padding: 40px 52px; border: 1px solid #cbd5d3; background: #fff; color: #111; box-shadow: 0 8px 24px rgba(11, 60, 73, .12); font-family: 'Noto Sans Devanagari', sans-serif; font-size: 14px; line-height: 1.7; }
+.cca-digital-affidavit h3 { margin: 0 0 34px; color: #111; text-align: center; font-size: 18px; font-weight: 700; }
+.cca-digital-affidavit p { margin: 0 0 12px; text-align: justify; line-height: 1.7; }
+.cca-digital-affidavit-table { width: 100%; margin: 10px 0 24px; border-collapse: collapse; font-size: 11px; line-height: 1.6; }
+.cca-digital-affidavit-table th, .cca-digital-affidavit-table td { padding: 7px 5px; border: 1px solid #444; text-align: center; }
+.cca-digital-affidavit-table th { background: #f5f5f5; }
+.cca-digital-affidavit-signature { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "date image" "place name"; align-items: end; gap: 8px 24px; margin-top: 30px; }
+.cca-digital-affidavit-signature > span:first-child { grid-area: date; }
+.cca-digital-affidavit-signature > span:nth-child(2) { grid-area: place; }
+.cca-digital-affidavit-signature-sign { grid-area: image; display: flex; min-height: 56px; flex-direction: column; align-items: center; justify-content: flex-end; }
+.cca-digital-affidavit-signature-sign strong { align-self: center; }
+.cca-digital-affidavit-signature-image { display: block; max-width: min(100%, 160px); max-height: 56px; object-fit: contain; }
+.cca-digital-affidavit-signature > .cca-digital-affidavit-applicant { grid-area: name; margin-top: 0; text-align: center; line-height: 1.5; }
+.cca-digital-affidavit .cca-digital-affidavit-signoff { margin-top: 30px; padding-left: 10%; text-align: left; font-weight: 700; }
+.cca-digital-affidavit .cca-digital-affidavit-consent { margin-top: 16px; text-align: center; font-weight: 700; }
+.cca-digital-affidavit .cca-digital-affidavit-consent-status { margin-top: 4px; text-align: center; font-size: 12px; }
+.cca-digital-consent-note { margin: 18px 0 0; color: var(--text-soft); font-size: 14px; }
+
+@media (max-width: 600px) {
+  .cca-property-lookup-row { grid-template-columns: 1fr; }
+  .cca-exserviceman-options { padding: 22px 16px; }
+  .cca-exserviceman-option { font-size: 15px; }
+  .cca-digital-affidavit { min-height: 760px; padding: 24px 20px; font-size: 12px; }
+  .cca-digital-affidavit-table { font-size: 9px; }
+  .cca-digital-affidavit-table th, .cca-digital-affidavit-table td { padding: 4px 2px; }
+}

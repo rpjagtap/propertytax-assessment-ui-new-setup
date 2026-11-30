@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
+  getAllZone,
   getPropertyDetailsForTransfer,
   submitConcessionApplication,
 } from "../../services/assessment-services";
@@ -8,12 +9,25 @@ import {
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const REQUIRED_DOCUMENTS = [{ id: 1, name: "Handicap Certificate" }];
 const formatValue = (value) => (value === null || value === undefined || value === "" ? "—" : value);
+const formatDecimalValue = (value) => {
+  if (value === null || value === undefined || value === "") return "—";
+  const number = Number(value);
+  return Number.isFinite(number) ? number.toFixed(1) : value;
+};
+const getNestedTotal = (property, field, ...fallbackFields) => {
+  const rows = property?.propertyDetailsROLst;
+  if (Array.isArray(rows) && rows.length) {
+    return rows.reduce((sum, row) => sum + (Number(row?.[field] ?? (field === "ratableValue" ? row?.rateableValue : undefined)) || 0), 0);
+  }
+  return fallbackFields.map((key) => property?.[key]).find((value) => value !== null && value !== undefined && value !== "");
+};
 
 export default function HandicappedConcessionApplication({ onBack }) {
   const [searchParams] = useSearchParams();
   const propertyCode = searchParams.get("propertyCode") || "";
   const [step, setStep] = useState(1);
   const [property, setProperty] = useState(null);
+  const [zones, setZones] = useState([]);
   const [email, setEmail] = useState("");
   const [documents, setDocuments] = useState(() =>
     REQUIRED_DOCUMENTS.map((document) => ({ ...document, file: null, documentBase64: "", previewUrl: "" }))
@@ -45,6 +59,18 @@ export default function HandicappedConcessionApplication({ onBack }) {
       });
     return () => { active = false; };
   }, [propertyCode]);
+
+  useEffect(() => {
+    let active = true;
+    getAllZone().then((result) => {
+      if (active && Array.isArray(result)) setZones(result);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const zoneName = property?.zoneName || property?.zone ||
+    zones.find((zone) => String(zone.value ?? zone.zoneKey ?? zone.key) === String(property?.zoneKey))?.label ||
+    zones.find((zone) => String(zone.value ?? zone.zoneKey ?? zone.key) === String(property?.zoneKey))?.zoneName;
 
   const continueToDocuments = (event) => {
     event.preventDefault();
@@ -217,13 +243,13 @@ export default function HandicappedConcessionApplication({ onBack }) {
             <Detail label="Property Code" value={property?.propertyCode || propertyCode} />
             <Detail label="Property Name" value={property?.propertyName || property?.ownerName} />
             <Detail label="Property Address" value={property?.propertyAddress} />
-            <Detail label="Zone" value={property?.zoneName || property?.zone} />
-            <Detail label="Area" value={property?.totalArea || property?.area} />
-            <Detail label="Rateable Value" value={property?.ratableValue || property?.rateableValue} />
+            <Detail label="Zone" value={zoneName} />
+            <Detail label="Area" value={formatDecimalValue(getNestedTotal(property, "area", "totalArea", "area"))} />
+            <Detail label="Rateable Value" value={formatDecimalValue(getNestedTotal(property, "ratableValue", "ratableValue", "rateableValue"))} />
             <Detail label="Use Type" value={property?.finalUseType || property?.useType} />
             <Detail label="Mobile Number" value={property?.propertyMobileNo || property?.mobileNo} />
           </div>
-          <label className="cca-flow-field">
+          <label className="cca-flow-field cca-exserviceman-email">
             Email address <span aria-hidden="true">*</span>
             <input type="email" required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Enter your email address" />
           </label>

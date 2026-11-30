@@ -1,19 +1,46 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
+  getAllZone,
   getPropertyDetailsForTransfer,
   submitConcessionApplication,
 } from "../../services/assessment-services";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const REQUIRED_DOCUMENTS = [{ id: 1, name: "Ex-servicemen Certificate" }];
+const EX_SERVICEMAN_OPTIONS = [
+  "संरक्षण दलातील शौर्य पदक धारक",
+  "अविवाहित शहीद सैनिकांचे नामनिर्देशित मालमत्ता",
+  "माजी सैनिक व सैनिक विधवा / पत्नी",
+];
 const formatValue = (value) => (value === null || value === undefined || value === "" ? "—" : value);
+const getRateableValue = (property) => {
+  const propertyRows = property?.propertyDetailsROLst;
+  if (Array.isArray(propertyRows) && propertyRows.length > 0) {
+    return propertyRows.reduce((total, row) => total + (Number(row?.ratableValue ?? row?.rateableValue) || 0), 0);
+  }
+  return property?.ratableValue ?? property?.rateableValue;
+};
+const getPropertyArea = (property) => {
+  const propertyRows = property?.propertyDetailsROLst;
+  if (Array.isArray(propertyRows) && propertyRows.length > 0) {
+    return propertyRows.reduce((total, row) => total + (Number(row?.area) || 0), 0);
+  }
+  return property?.totalArea ?? property?.area;
+};
+const formatDecimalValue = (value) => {
+  if (value === null || value === undefined || value === "") return "—";
+  const number = Number(value);
+  return Number.isFinite(number) ? number.toFixed(1) : value;
+};
 
 export default function ExServicemanConcessionApplication({ onBack }) {
   const [searchParams] = useSearchParams();
   const propertyCode = searchParams.get("propertyCode") || "";
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(0);
+  const [selectedOption, setSelectedOption] = useState("");
   const [property, setProperty] = useState(null);
+  const [zones, setZones] = useState([]);
   const [email, setEmail] = useState("");
   const [documents, setDocuments] = useState(() =>
     REQUIRED_DOCUMENTS.map((document) => ({ ...document, file: null, documentBase64: "", previewUrl: "" }))
@@ -45,6 +72,20 @@ export default function ExServicemanConcessionApplication({ onBack }) {
       });
     return () => { active = false; };
   }, [propertyCode]);
+
+  useEffect(() => {
+    let active = true;
+    getAllZone()
+      .then((result) => {
+        if (active && Array.isArray(result)) setZones(result);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const zoneName = property?.zoneName || property?.zone ||
+    zones.find((zone) => String(zone.value ?? zone.zoneKey ?? zone.key) === String(property?.zoneKey))?.label ||
+    zones.find((zone) => String(zone.value ?? zone.zoneKey ?? zone.key) === String(property?.zoneKey))?.zoneName;
 
   const continueToDocuments = (event) => {
     event.preventDefault();
@@ -144,7 +185,7 @@ export default function ExServicemanConcessionApplication({ onBack }) {
         applicationId: number,
         mobileNumber: result?.mobileNumber || result?.applicantMobile || property?.propertyMobileNo || property?.mobileNo || "—",
         concessionName: result?.concessionName || "ExServiceMen",
-        status: "ZO-Premukh-Pending",
+        status: "ZO-Pending",
       });
     } catch (submitError) {
       setError(
@@ -161,9 +202,9 @@ export default function ExServicemanConcessionApplication({ onBack }) {
       <div className="cca-bar">
         <div>
           <div className="cca-bar-mr">माजी सैनिक सवलत योजनेसाठी अर्ज</div>
-          <div className="cca-bar-en">{applicationNumber ? "Application Confirmation" : `ExServiceMen Concession Application · Step ${step} of 2`}</div>
+          <div className="cca-bar-en">{applicationNumber ? "Application Confirmation" : `ExServiceMen Concession Application · Step ${step + 1} of 3`}</div>
         </div>
-        <button type="button" className="cca-back" aria-label="Back" onClick={applicationNumber ? onBack : step === 2 ? () => setStep(1) : onBack}>
+        <button type="button" className="cca-back" aria-label="Back" onClick={applicationNumber ? onBack : step === 2 ? () => setStep(1) : step === 1 ? () => setStep(0) : onBack}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
         </button>
       </div>
@@ -210,6 +251,23 @@ export default function ExServicemanConcessionApplication({ onBack }) {
           </div>
         </div>
       ) : <>
+      {step === 0 && (
+        <form className="cca-flow-panel cca-exserviceman-options" onSubmit={(event) => { event.preventDefault(); if (selectedOption) setStep(1); }}>
+          <h2>खालीलपैकी पर्याय निवडा</h2>
+          <div className="cca-exserviceman-option-list">
+            {EX_SERVICEMAN_OPTIONS.map((option) => (
+              <label className="cca-exserviceman-option" key={option}>
+                <span><span className="cca-exserviceman-arrow" aria-hidden="true">➤</span>{option}</span>
+                <input type="radio" name="ex-serviceman-option" value={option} checked={selectedOption === option} onChange={() => setSelectedOption(option)} />
+              </label>
+            ))}
+          </div>
+          <div className="cca-flow-actions cca-exserviceman-option-actions">
+            <button type="submit" className="cca-flow-primary" disabled={!selectedOption}>Next</button>
+          </div>
+        </form>
+      )}
+
       {step === 1 && (
         <form className="cca-flow-panel" onSubmit={continueToDocuments}>
           <h2>Property and applicant details</h2>
@@ -217,13 +275,13 @@ export default function ExServicemanConcessionApplication({ onBack }) {
             <Detail label="Property Code" value={property?.propertyCode || propertyCode} />
             <Detail label="Property Name" value={property?.propertyName || property?.ownerName} />
             <Detail label="Property Address" value={property?.propertyAddress} />
-            <Detail label="Zone" value={property?.zoneName || property?.zone} />
-            <Detail label="Area" value={property?.totalArea || property?.area} />
-            <Detail label="Rateable Value" value={property?.ratableValue || property?.rateableValue} />
+            <Detail label="Zone" value={zoneName} />
+            <Detail label="Area" value={formatDecimalValue(getPropertyArea(property))} />
+            <Detail label="Rateable Value" value={formatDecimalValue(getRateableValue(property))} />
             <Detail label="Use Type" value={property?.finalUseType || property?.useType} />
             <Detail label="Mobile Number" value={property?.propertyMobileNo || property?.mobileNo} />
           </div>
-          <label className="cca-flow-field">
+          <label className="cca-flow-field cca-exserviceman-email">
             Email address <span aria-hidden="true">*</span>
             <input type="email" required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Enter your email address" />
           </label>
