@@ -32,6 +32,18 @@ const normalizePropertyDetails = (details, requestedCode) => {
     propertyCode: propertyDetails.propertyCode || propertyDetails.propertycode || propertyDetails.propertyNo || requestedCode,
   };
 };
+const isResidentialProperty = (property) => {
+  const primaryUseType = property?.finalUseType || property?.useType;
+  if (typeof primaryUseType === "string" && primaryUseType.trim()) {
+    return primaryUseType.trim() === "निवासी";
+  }
+  const rowUseTypes = Array.isArray(property?.propertyDetailsROLst)
+    ? property.propertyDetailsROLst.map((row) => row?.useTypeName || row?.useType)
+      .filter((value) => typeof value === "string" && value.trim())
+    : [];
+  return rowUseTypes.length > 0 && rowUseTypes.every((value) => value.trim() === "निवासी");
+};
+const RESIDENTIAL_ONLY_MESSAGE = "Women concession is available only for residential properties (निवासी). This property cannot be added.";
 const getNestedTotal = (property, field, ...fallbackFields) => {
   const rows = property?.propertyDetailsROLst;
   if (Array.isArray(rows) && rows.length) {
@@ -52,9 +64,11 @@ export default function WomenConcessionApplication({ onBack }) {
   const [property, setProperty] = useState(null);
   const [affidavitProperties, setAffidavitProperties] = useState([]);
   const [additionalPropertyCode, setAdditionalPropertyCode] = useState("");
+  const [showPropertyLookup, setShowPropertyLookup] = useState(false);
   const [fetchingAdditionalProperty, setFetchingAdditionalProperty] = useState(false);
   const [zones, setZones] = useState([]);
   const [email, setEmail] = useState("");
+  const [affidavitAge, setAffidavitAge] = useState("");
   const [affidavitMode, setAffidavitMode] = useState("upload");
   const affidavitRef = useRef(null);
   const [digitalSignature, setDigitalSignature] = useState("");
@@ -104,9 +118,14 @@ export default function WomenConcessionApplication({ onBack }) {
   const zoneName = property?.zoneName || property?.zone ||
     zones.find((zone) => String(zone.value ?? zone.zoneKey ?? zone.key) === String(property?.zoneKey))?.label ||
     zones.find((zone) => String(zone.value ?? zone.zoneKey ?? zone.key) === String(property?.zoneKey))?.zoneName;
+  const propertyIsResidential = property ? isResidentialProperty(property) : false;
   const continueToDocuments = (event) => {
     event.preventDefault();
     if (!property) return;
+    if (!isResidentialProperty(property)) {
+      setError(RESIDENTIAL_ONLY_MESSAGE);
+      return;
+    }
     if (!EMAIL_PATTERN.test(email.trim())) {
       setError("Enter a valid email address to continue.");
       return;
@@ -135,6 +154,7 @@ export default function WomenConcessionApplication({ onBack }) {
       if (!details || typeof details !== "object" || !(details.propertyCode || details.propertyName || details.propertyDetailsROLst)) {
         throw new Error("No property details were found for that property code.");
       }
+      if (!isResidentialProperty(details)) throw new Error(RESIDENTIAL_ONLY_MESSAGE);
       const fetchedCode = normalizePropertyCode(details.propertyCode || requestedCode);
       if (affidavitProperties.some((item) => normalizePropertyCode(item.propertyCode) === fetchedCode) ||
         normalizePropertyCode(property?.propertyCode || propertyCode) === fetchedCode) {
@@ -224,6 +244,18 @@ export default function WomenConcessionApplication({ onBack }) {
 
   const startApplication = async () => {
     if (!allDocumentsReady || !consent) return;
+    if (affidavitMode === "digital" && !affidavitAge.trim()) {
+      setError("Enter the applicant’s age for the digital affidavit.");
+      return;
+    }
+    if (affidavitMode === "digital" && !digitalSignature) {
+      setError("Upload your digital signature image to continue.");
+      return;
+    }
+    if (!isResidentialProperty(property) || affidavitProperties.some((item) => !isResidentialProperty(item))) {
+      setError(RESIDENTIAL_ONLY_MESSAGE);
+      return;
+    }
     const upicId = property?.upicId || property?.UPICId || property?.upicID || property?.UPICID || "";
     setLoading(true);
     setError("");
@@ -240,7 +272,7 @@ export default function WomenConcessionApplication({ onBack }) {
         finalUseType: property?.finalUseType || property?.useType || "",
         zoneKey: property?.zoneKey || "",
         gatKey: property?.gatKey || "",
-        lstDocVOs: documents.filter((document) => affidavitMode === "digital" || document.id !== 3).map((document) => ({
+        lstDocVOs: documents.filter((document) => affidavitMode === "digital" ? document.id !== 3 : true).map((document) => ({
           documentId: document.id,
           documentURLbase64: document.documentBase64,
         })).concat(affidavitMode === "digital" ? [{ documentId: 3, documentURLbase64: digitalAffidavitBase64 }] : []),
@@ -264,7 +296,7 @@ export default function WomenConcessionApplication({ onBack }) {
         applicationId: number,
         mobileNumber: result?.mobileNumber || result?.applicantMobile || property?.propertyMobileNo || property?.mobileNo || "—",
         concessionName: result?.concessionName || "Women",
-        status: "ZonalPending",
+        status: "Zonal Officer Pending",
       });
     } catch (submitError) {
       setError(
@@ -352,11 +384,15 @@ export default function WomenConcessionApplication({ onBack }) {
           </div>
           <label className="cca-flow-field cca-exserviceman-email">
             Email address <span aria-hidden="true">*</span>
-            <input type="email" required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Enter your email address" />
+            <input type="email" required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Enter your email address" disabled={!propertyIsResidential} />
+            {property && !propertyIsResidential && <span className="cca-residential-eligibility-alert" role="alert">
+              महिला सवलत फक्त निवासी मिळकतींसाठी उपलब्ध आहे. या मिळकतीसाठी अर्ज करता येणार नाही.
+              <br />Women’s concession is available only for residential properties (निवासी). This property is not eligible.
+            </span>}
           </label>
           <div className="cca-flow-actions">
-            <button type="button" className="cca-flow-secondary" onClick={onBack}>Cancel</button>
-            <button type="submit" className="cca-flow-primary" disabled={!property || loading}>Next</button>
+            <button type="button" className="cca-flow-secondary" onClick={onBack} disabled={Boolean(property && !propertyIsResidential)}>Cancel</button>
+            <button type="submit" className="cca-flow-primary" disabled={!property || loading || !propertyIsResidential}>Next</button>
           </div>
         </form>
       )}
@@ -375,49 +411,50 @@ export default function WomenConcessionApplication({ onBack }) {
           </a>}
           {affidavitMode === "digital" && (
             <>
-            <div className="cca-property-lookup">
-              <h4>Add another property</h4>
-              <p>Fetch the property details, review them, then add them to the affidavit table.</p>
-              <div className="cca-property-lookup-row">
-                <label className="cca-flow-field">
-                  Property code
-                  <input value={additionalPropertyCode} onChange={(event) => setAdditionalPropertyCode(event.target.value)} placeholder="Enter another property code" />
-                </label>
-                <button type="button" className="cca-flow-secondary" disabled={fetchingAdditionalProperty} onClick={fetchAdditionalProperty}>
-                  {fetchingAdditionalProperty ? "Fetching…" : "Fetch & Add Property"}
-                </button>
-              </div>
-              {affidavitProperties.length > 1 && <p className="cca-affidavit-one-property-note">{affidavitProperties.length} properties are included in the affidavit.</p>}
-            </div>
+            <label className="cca-flow-field cca-digital-affidavit-age">
+              Applicant age <span aria-hidden="true">*</span>
+              <input type="number" min="1" max="120" required value={affidavitAge} onChange={(event) => setAffidavitAge(event.target.value)} placeholder="Enter age in years" />
+            </label>
             <label className="cca-flow-field">
-              Digital signature image <small>(optional)</small>
-              <input type="file" accept="image/*" onChange={selectDigitalSignature} />
+              Digital signature image <span aria-hidden="true">*</span>
+              <input className="cca-signature-file-input" type="file" accept="image/*" required={affidavitMode === "digital"} aria-label="Upload required digital signature image" onChange={selectDigitalSignature} />
+              {digitalSignature && <small className="cca-signature-uploaded">Signature image uploaded</small>}
             </label>
             <section ref={affidavitRef} className="cca-digital-affidavit" aria-label="Digital affidavit preview">
               <h3>प्रतिज्ञापत्र</h3>
-              <p>मी श्रीमती <strong>{property?.propertyName || property?.ownerName || "________________"}</strong> वय वर्ष <strong>{property?.ownerAge || property?.age || "______"}</strong> रा. <strong>{property?.propertyAddress || "________________"}</strong></p>
+              <p>मी श्रीमती <strong>{property?.propertyName || property?.ownerName || "________________"}</strong> वय वर्ष <strong>{affidavitAge || "______"}</strong> रा. <strong>{property?.propertyAddress || "________________"}</strong></p>
               <p>सदर प्रतिज्ञापत्र लिहून देते की, पिंपरी चिंचवड महानगरपालिका हद्दीत खालील नमूद केलेप्रमाणे ठिकाणी माझ्या नावे खासगी मिळकत/मिळकती आहेत. या मिळकतीची मनपा कराची नोंद आहे.</p>
               <table className="cca-digital-affidavit-table">
                 <thead><tr><th>अ.क्र.</th><th>मिळकत क्रमांक</th><th>मालकाचे नाव</th><th>मिळकतीचे विवरण</th><th>क्षेत्रफळ</th></tr></thead>
-                <tbody>{affidavitProperties.flatMap((affidavitProperty, propertyIndex) => {
-                  const rows = affidavitProperty?.propertyDetailsROLst?.length ? affidavitProperty.propertyDetailsROLst : [{}];
-                  return rows.map((row, rowIndex) => ({
-                    key: `${affidavitProperty.propertyCode || propertyIndex}-${row.propertyDetailsKey || row.propertyKey || rowIndex}`,
-                    propertyCode: affidavitProperty?.propertyCode || (propertyIndex === 0 ? propertyCode : "—"),
-                    propertyName: affidavitProperty?.propertyName || affidavitProperty?.ownerName || row.propertyName || row.ownerName || "—",
-                    description: row.subuseTypeName || affidavitProperty?.finalUseType || affidavitProperty?.useType || "—",
-                    area: formatDecimalValue(row.area ?? getNestedTotal(affidavitProperty, "area", "totalArea", "area")),
-                  }));
-                }).map((record, index) => (
-                  <tr key={record.key}>
+                <tbody>{affidavitProperties.map((affidavitProperty, index) => (
+                  <tr key={affidavitProperty.propertyCode || index}>
                     <td>1.{index + 1}</td>
-                    <td>{record.propertyCode}</td>
-                    <td>{record.propertyName}</td>
-                    <td>{record.description}</td>
-                    <td>{record.area}</td>
+                    <td>{affidavitProperty?.propertyCode || (index === 0 ? propertyCode : "—")}</td>
+                    <td>{affidavitProperty?.propertyName || affidavitProperty?.ownerName || "—"}</td>
+                    <td>{affidavitProperty?.finalUseType || affidavitProperty?.useType || "—"}</td>
+                    <td>{formatDecimalValue(getNestedTotal(affidavitProperty, "area", "totalArea", "area"))}</td>
                   </tr>
                 ))}</tbody>
               </table>
+              <div className="cca-property-lookup" data-html2canvas-ignore="true">
+                {!showPropertyLookup ? (
+                  <button type="button" className="cca-flow-secondary" onClick={() => setShowPropertyLookup(true)}>Fetch &amp; Add Property</button>
+                ) : (
+                  <>
+                    <label className="cca-flow-field">
+                      Property code
+                      <input value={additionalPropertyCode} onChange={(event) => setAdditionalPropertyCode(event.target.value)} placeholder="Enter another property code" />
+                    </label>
+                    <div className="cca-property-lookup-actions">
+                      <button type="button" className="cca-flow-primary" disabled={fetchingAdditionalProperty} onClick={fetchAdditionalProperty}>
+                        {fetchingAdditionalProperty ? "Fetching…" : "Fetch & Add"}
+                      </button>
+                      <button type="button" className="cca-flow-secondary" disabled={fetchingAdditionalProperty} onClick={() => { setShowPropertyLookup(false); setAdditionalPropertyCode(""); }}>Cancel</button>
+                    </div>
+                    {affidavitProperties.length > 1 && <p className="cca-affidavit-one-property-note">{affidavitProperties.length} properties are included in the affidavit.</p>}
+                  </>
+                )}
+              </div>
               <p>महानगरपालिकेने महिलांचे नावे असलेल्या एका एका रहिवासी मिळकतीस सामान्य करात ३०% सूट देणे ठरले आहे. वरील नमूद मिळकतीची मिळकत क्रमांक <strong>{property?.propertyCode || propertyCode || "________________"}</strong></p>
               <p>पत्ता <strong>{property?.propertyAddress || "________________"}</strong> या ठिकाणी मिळकतीची मनपा धोरणानुसार सामान्य करात सूट मिळविण्यासाठी मी अर्ज केला आहे.</p>
               <p>मिळकत क्रमांक <strong>{property?.propertyCode || propertyCode || "________________"}</strong> व्यतिरिक्त इतर कोणत्याही ठिकाणी मिळकतीत मी महानगरपालिकेच्या मालमत्ता करातील सवलतीचा लाभ घेतलेली नाही अथवा लाभ घेत नाही. याकामी मी प्रतिज्ञापत्र सादर करत आहे. वरील दिलेली माहिती संपूर्णपणे सत्य व बरोबर आहे.</p>
@@ -429,9 +466,11 @@ export default function WomenConcessionApplication({ onBack }) {
                   <strong>सही -</strong>
                   {digitalSignature && <img className="cca-digital-affidavit-signature-image" src={digitalSignature} alt="Applicant digital signature" />}
                 </div>
-                <strong className="cca-digital-affidavit-applicant">श्रीमती {property?.propertyName || property?.ownerName || "________________"}</strong>
+                <div className="cca-digital-affidavit-applicant-block">
+                  <strong className="cca-digital-affidavit-applicant">श्रीमती {property?.propertyName || property?.ownerName || "________________"}</strong>
+                  <p className="cca-digital-affidavit-signoff">प्रतिज्ञापत्र करणारे</p>
+                </div>
               </div>
-              <p className="cca-digital-affidavit-signoff">प्रतिज्ञापत्र करणारे</p>
             </section>
             </>
           )}
@@ -467,7 +506,7 @@ export default function WomenConcessionApplication({ onBack }) {
           </label>
           <div className="cca-flow-actions">
             <button type="button" className="cca-flow-secondary" onClick={() => setStep(1)}>Back</button>
-            <button type="button" className="cca-flow-primary" disabled={!allDocumentsReady || !consent || loading} onClick={startApplication}>
+            <button type="button" className="cca-flow-primary" disabled={!allDocumentsReady || !consent || (affidavitMode === "digital" && (!digitalSignature || !affidavitAge.trim())) || loading} onClick={startApplication}>
               {loading ? "Submitting…" : "Submit Application"}
             </button>
           </div>
