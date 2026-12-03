@@ -14,6 +14,10 @@ import {
   CardContent,
   Avatar,
   Divider,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
 } from "@mui/material";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import ArrowBack from "@mui/icons-material/ArrowBack";
@@ -43,7 +47,9 @@ import {
   getGatByZonekey,
   getZoneByProfile,
   getPropertyForUpadate,
+  getPropertyUpadateDetails,
   submitPropertyInfoChange,
+  savePropertyUpdateDetails,
 } from "../../services/assessment-services";
 
 // Theme tokens
@@ -151,6 +157,7 @@ function generateUUID() {
 /* ------------------------------------------------------------------ */
 const PropertyTraAppforadd = () => {
   const lang = useSelector((state) => state.userDetails?.lang);
+  const currentUserId = useSelector((state) => state.userDetails?.userInfo?.userId);
   const { setLoading, error, setError } = useApiState();
   const navigate = useNavigate();
 
@@ -163,12 +170,17 @@ const PropertyTraAppforadd = () => {
   const applicationNoFromURL = searchParams.get("applicationNo");
 
   const [propertyOwnerDetails, setPropertyOwnerDetails] = useState("");
+  const [propertyOwnerDetailsEnglish, setPropertyOwnerDetailsEnglish] = useState("");
   const [mobileNo, setMobileNo] = useState("");
   const [occupant, setOccupant] = useState("");
+  const [occupantEnglish, setOccupantEnglish] = useState("");
   const [oldMarOwnerAddress, setOldMarOwnerAddress] = useState("");
   const [oldEngOwnerAddress, setOldEngOwnerAddress] = useState("");
   const [oldMarPropertyAddress, setOldMarPropertyAddress] = useState("");
   const [oldMarOccupantAddress, setoldMarOccupantAddress] = useState("");
+  const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
+  const [rejectionRemark, setRejectionRemark] = useState("");
+  const [rejectionRemarkError, setRejectionRemarkError] = useState("");
 
   // red field errors + glossy alert state
   const { fieldErrors, alertState, showErrors, closeAlert, clearFieldError, registerRef } = useFormAlert();
@@ -291,8 +303,10 @@ const PropertyTraAppforadd = () => {
         });
         if (response) {
           setPropertyOwnerDetails(response.oldMarOwnerName || "");
+          setPropertyOwnerDetailsEnglish(response.oldEngOwnerName || "");
           setMobileNo(response.propertyMobileNo || "");
           setOccupant(response.oldMarOccupantName || "");
+          setOccupantEnglish(response.oldEngOccupantName || "");
           setOldMarOwnerAddress(response.oldMarOwnerAddress || "");
           setOldEngOwnerAddress(response.oldEngOwnerAddress || "");
           setOldMarPropertyAddress(response.oldMarPropertyAddress || "");
@@ -300,8 +314,10 @@ const PropertyTraAppforadd = () => {
         }
       } catch (error) {
         setPropertyOwnerDetails("");
+        setPropertyOwnerDetailsEnglish("");
         setMobileNo("");
         setOccupant("");
+        setOccupantEnglish("");
         setOldMarOwnerAddress("");
         setOldEngOwnerAddress("");
         setOldMarPropertyAddress("");
@@ -402,6 +418,58 @@ const PropertyTraAppforadd = () => {
     }
   };
 
+  const handleReject = async () => {
+    const rejectReason = rejectionRemark.trim();
+    const rejectReasonError = checkText(rejectReason, "Rejection reason", 3);
+    if (rejectReasonError) {
+      setRejectionRemarkError(rejectReasonError);
+      return;
+    }
+
+    try {
+      setLoading(true);
+      const values = formik.values;
+      const pendingDetails = await getPropertyUpadateDetails({
+        transactionTypeKey: values.transactionTypeId,
+        applicationId: applicationNoFromURL,
+      });
+      const pendingUpdate = pendingDetails?.propertyUpdateVO?.[0] || {};
+      const fallbackMarAddress = oldMarOwnerAddress || oldMarOccupantAddress || oldMarPropertyAddress;
+      const fallbackEngAddress = oldEngOwnerAddress || fallbackMarAddress;
+      const response = await savePropertyUpdateDetails({
+        propertyCode: propertyCodeFromURL,
+        transactionTypeKey: values.transactionTypeId,
+        newMarOwnerName: pendingUpdate.newMarOwnerName || propertyOwnerDetails,
+        newEngOwnerName: pendingUpdate.newEngOwnerName || propertyOwnerDetailsEnglish || propertyOwnerDetails,
+        newMarOccupantName: pendingUpdate.newMarOccupantName || occupant,
+        newEngOccupantName: pendingUpdate.newEngOccupantName || occupantEnglish || occupant,
+        newMarOwnerAddress: values.marOwnerAddress.trim() || pendingUpdate.newMarOwnerAddress || fallbackMarAddress,
+        newEngOwnerAddress: values.engOwnerAddress.trim() || pendingUpdate.newEngOwnerAddress || fallbackEngAddress,
+        newMarOccupantAddress: values.marOccupantAddress.trim() || pendingUpdate.newMarOccupantAddress || fallbackMarAddress,
+        newEngOccupantAddress: values.engOccupantAddress.trim() || pendingUpdate.newEngOccupantAddress || fallbackEngAddress,
+        newMarPropertyAddress: values.marPropertyAddress.trim() || pendingUpdate.newMarPropertyAddress || fallbackMarAddress,
+        newEngPropertyAddress: values.engPropertyAddress.trim() || pendingUpdate.newEngPropertyAddress || fallbackEngAddress,
+        orderNo: pendingUpdate.orderNo || values.orderNo || "",
+        userid: currentUserId,
+        applicationId: applicationNoFromURL,
+        action: "reject",
+        rejectReason,
+      });
+
+      if (response?.applicationId !== "") {
+        setRejectDialogOpen(false);
+        showToastSuccess("Application rejected successfully. Redirecting in 5 seconds...");
+        setTimeout(() => navigate("/PropertyTransactionsDashBoard"), 5000);
+      } else {
+        showToastError("Error occurred. Please try again.");
+      }
+    } catch (error) {
+      showToastError(getErrorMsg(error));
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // editable text field with inline error
   const editableField = (name) => (
     <TextField
@@ -442,6 +510,40 @@ const PropertyTraAppforadd = () => {
         buttonText="Got it"
         onClose={closeAlert}
       />
+
+      <Dialog
+        open={rejectDialogOpen}
+        onClose={() => setRejectDialogOpen(false)}
+        fullWidth
+        maxWidth="sm"
+      >
+        <DialogTitle>Reason for rejection</DialogTitle>
+        <DialogContent>
+          <Typography sx={{ mb: 2 }}>
+            Enter a clear reason for rejecting this application. At least 3 letters or numbers are required.
+          </Typography>
+          <TextField
+            autoFocus
+            fullWidth
+            multiline
+            minRows={3}
+            label="Rejection reason"
+            value={rejectionRemark}
+            onChange={(event) => {
+              setRejectionRemark(event.target.value);
+              if (rejectionRemarkError) setRejectionRemarkError("");
+            }}
+            error={Boolean(rejectionRemarkError)}
+            helperText={rejectionRemarkError}
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setRejectDialogOpen(false)}>Cancel</Button>
+          <Button type="button" variant="contained" color="error" onClick={handleReject}>
+            Confirm rejection
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Box sx={{ p: 2 }}>
         <FormikProvider value={formik}>
@@ -584,6 +686,29 @@ const PropertyTraAppforadd = () => {
                   submitBtnLabel="Submit"
                   isSubmitIcon={false}
                   cancelRedirect="/PropertyTransactionsDashBoard"
+                  cancelBtnLabel="Back"
+                  afterCancel={
+                    <Button
+                      type="button"
+                      variant="contained"
+                      size="small"
+                      style={{ backgroundColor: "#f00", backgroundImage: "none", color: "#fff" }}
+                      sx={{
+                        backgroundColor: "red",
+                        backgroundImage: "none",
+                        color: "#fff",
+                        "&:hover": { backgroundColor: "#cc0000", backgroundImage: "none" },
+                      }}
+                      onClick={() => {
+                        setRejectionRemark("");
+                        setRejectionRemarkError("");
+                        setRejectDialogOpen(true);
+                      }}
+                      disabled={!applicationNoFromURL}
+                    >
+                      Reject
+                    </Button>
+                  }
                 />
               }
             >

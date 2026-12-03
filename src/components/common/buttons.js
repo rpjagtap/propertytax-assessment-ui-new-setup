@@ -14,6 +14,8 @@ const FormButtons = ({
   submitBtnLabel,
   isSubmitIcon = true,
   cancelRedirect = "/home",
+  cancelBtnLabel,
+  afterCancel,
 }) => {
   const lang = useSelector((state) => state.userDetails.lang);
 
@@ -48,8 +50,9 @@ const FormButtons = ({
         size="small"
         onClick={() => navigate(cancelRedirect)}
       >
-        {labels.Cancel[lang]}
+        {cancelBtnLabel || labels.Cancel[lang]}
       </Button>
+      {afterCancel}
     </Stack>
   );
 };
@@ -61,6 +64,8 @@ FormButtons.propTypes = {
   submitBtnLabel: PropTypes.string,
   isSubmitIcon: PropTypes.bool,
   cancelRedirect: PropTypes.string, 
+  cancelBtnLabel: PropTypes.string,
+  afterCancel: PropTypes.node,
 };
 
 export default FormButtons;

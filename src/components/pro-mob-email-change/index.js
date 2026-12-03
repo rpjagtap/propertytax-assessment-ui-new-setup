@@ -9,6 +9,11 @@ import {
     Box,
     Typography,
     TextField,
+    Button,
+    Dialog,
+    DialogTitle,
+    DialogContent,
+    DialogActions,
 } from "@mui/material";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import useApiState from "../common/useApiState";
@@ -26,7 +31,9 @@ import {
     getGatByZonekey,
     getZoneByProfile,
     getPropertyForUpadate,
+    getPropertyUpadateDetails,
     submitPropertyInfoChange,
+    savePropertyUpdateDetails,
 } from "../../services/assessment-services";
 import FormButtons from "../common/buttons";
 import GlossyAlert from "../common/glossyAlert/glossyAlert";
@@ -95,6 +102,7 @@ function generateUUID() {
 /* ------------------------------------------------------------------ */
 const PropertyTraAppforContact = () => {
     const lang = useSelector((state) => state.userDetails.lang);
+    const currentUserId = useSelector((state) => state.userDetails?.userInfo?.userId);
     const { setLoading, error, setError } = useApiState();
     const navigate = useNavigate();
 
@@ -114,6 +122,9 @@ const PropertyTraAppforContact = () => {
     const [oldEngOwnerAddress, setOldEngOwnerAddress] = useState("");
     const [oldOccMobile, setOldOccMobile] = useState("");
     const [oldOccEmail, setOldOccEmail] = useState("");
+    const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
+    const [rejectionRemark, setRejectionRemark] = useState("");
+    const [rejectionRemarkError, setRejectionRemarkError] = useState("");
 
     // red field errors + glossy alert state
     const { fieldErrors, alertState, showErrors, closeAlert, clearFieldError, registerRef } = useFormAlert();
@@ -341,6 +352,60 @@ const PropertyTraAppforContact = () => {
         }
     };
 
+    const handleReject = async () => {
+        const rejectReason = rejectionRemark.trim();
+        const rejectReasonError = checkText(rejectReason, "Rejection reason", 3);
+        if (rejectReasonError) {
+            setRejectionRemarkError(rejectReasonError);
+            return;
+        }
+
+        try {
+            setLoading(true);
+            const values = formik.values;
+            const pendingDetails = await getPropertyUpadateDetails({
+                transactionTypeKey: values.transactionTypeId,
+                applicationId: applicationNoFromURL,
+            });
+            const pendingUpdate = pendingDetails?.propertyUpdateVO?.[0] || {};
+            const response = await savePropertyUpdateDetails({
+                propertyCode: propertyCodeFromURL,
+                transactionTypeKey: values.transactionTypeId,
+                newMarOwnerName: pendingUpdate.newMarOwnerName || propertyOwnerDetails,
+                newEngOwnerName: pendingUpdate.newEngOwnerName || propertyOwnerDetails,
+                newMarOccupantName: pendingUpdate.newMarOccupantName || occupant,
+                newEngOccupantName: pendingUpdate.newEngOccupantName || occupant,
+                newMarOwnerAddress: pendingUpdate.newMarOwnerAddress || oldMarOwnerAddress,
+                newEngOwnerAddress: pendingUpdate.newEngOwnerAddress || oldEngOwnerAddress,
+                newMarOccupantAddress: pendingUpdate.newMarOccupantAddress || oldMarOwnerAddress,
+                newEngOccupantAddress: pendingUpdate.newEngOccupantAddress || oldEngOwnerAddress,
+                newMarPropertyAddress: pendingUpdate.newMarPropertyAddress || oldMarOwnerAddress,
+                newEngPropertyAddress: pendingUpdate.newEngPropertyAddress || oldEngOwnerAddress,
+                newOwnerMobileNo: values.newOwnerMobile || pendingUpdate.newOwnerMobileNo || oldOwnerMobileNo,
+                newOwnerEmail: values.newOwnerEmail || pendingUpdate.newOwnerEmail || email,
+                newOccupantMobileNo: values.newOccupantMobile || pendingUpdate.newOccupantMobileNo || oldOccMobile,
+                newOccupantEmail: values.newOccupantEmail || pendingUpdate.newOccupantEmail || oldOccEmail,
+                orderNo: pendingUpdate.orderNo || "",
+                userid: currentUserId,
+                applicationId: applicationNoFromURL,
+                action: "reject",
+                rejectReason,
+            });
+
+            if (response?.applicationId !== "") {
+                setRejectDialogOpen(false);
+                showToastSuccess("Application rejected successfully. Redirecting in 5 seconds...");
+                setTimeout(() => navigate("/PropertyTransactionsDashBoard"), 5000);
+            } else {
+                showToastError("Error occurred. Please try again.");
+            }
+        } catch (error) {
+            showToastError(getErrorMsg(error));
+        } finally {
+            setLoading(false);
+        }
+    };
+
     const paperSx = {
         width: "90%",
         padding: 5,
@@ -430,6 +495,40 @@ const PropertyTraAppforContact = () => {
                 buttonText="Got it"
                 onClose={closeAlert}
             />
+
+            <Dialog
+                open={rejectDialogOpen}
+                onClose={() => setRejectDialogOpen(false)}
+                fullWidth
+                maxWidth="sm"
+            >
+                <DialogTitle>Reason for rejection</DialogTitle>
+                <DialogContent>
+                    <Typography sx={{ mb: 2 }}>
+                        Enter a clear reason for rejecting this application. At least 3 letters or numbers are required.
+                    </Typography>
+                    <TextField
+                        autoFocus
+                        fullWidth
+                        multiline
+                        minRows={3}
+                        label="Rejection reason"
+                        value={rejectionRemark}
+                        onChange={(event) => {
+                            setRejectionRemark(event.target.value);
+                            if (rejectionRemarkError) setRejectionRemarkError("");
+                        }}
+                        error={Boolean(rejectionRemarkError)}
+                        helperText={rejectionRemarkError}
+                    />
+                </DialogContent>
+                <DialogActions>
+                    <Button type="button" onClick={() => setRejectDialogOpen(false)}>Cancel</Button>
+                    <Button type="button" variant="contained" color="error" onClick={handleReject}>
+                        Confirm rejection
+                    </Button>
+                </DialogActions>
+            </Dialog>
 
             <Box
                 sx={{
@@ -648,9 +747,9 @@ const PropertyTraAppforContact = () => {
                                     <Grid container justifyContent="center" alignItems="center">
                                         <Grid
                                             item
-                                            md={3}
+                                            md={12}
                                             container
-                                            justifyContent={{ md: "flex-end" }}
+                                            justifyContent="center"
                                             alignItems="center"
                                             p={2}
                                         >
@@ -665,6 +764,29 @@ const PropertyTraAppforContact = () => {
                                                 submitBtnLabel="Submit"
                                                 isSubmitIcon={false}
                                                 cancelRedirect="/PropertyTransactionsDashBoard"
+                                                cancelBtnLabel="Back"
+                                                afterCancel={
+                                                    <Button
+                                                        type="button"
+                                                        variant="contained"
+                                                        size="small"
+                                                        style={{ backgroundColor: "#f00", backgroundImage: "none", color: "#fff" }}
+                                                        sx={{
+                                                            backgroundColor: "red",
+                                                            backgroundImage: "none",
+                                                            color: "#fff",
+                                                            "&:hover": { backgroundColor: "#cc0000", backgroundImage: "none" },
+                                                        }}
+                                                        onClick={() => {
+                                                            setRejectionRemark("");
+                                                            setRejectionRemarkError("");
+                                                            setRejectDialogOpen(true);
+                                                        }}
+                                                        disabled={!applicationNoFromURL}
+                                                    >
+                                                        Reject
+                                                    </Button>
+                                                }
                                             />
                                         </Grid>
                                     </Grid>
