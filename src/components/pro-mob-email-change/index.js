@@ -113,6 +113,7 @@ const PropertyTraAppforContact = () => {
     const transactionTypeIdFromURL = searchParams.get("transactionTypeId");
     const propertyCodeFromURL = searchParams.get("propertyCode");
     const applicationNoFromURL = searchParams.get("applicationNo");
+    const applicationFromIdFromURL = searchParams.get("applicationFromId");
 
     const [propertyOwnerDetails, setPropertyOwnerDetails] = useState([]);
     const [oldOwnerMobileNo, setMobileNo] = useState("");
@@ -122,6 +123,7 @@ const PropertyTraAppforContact = () => {
     const [oldEngOwnerAddress, setOldEngOwnerAddress] = useState("");
     const [oldOccMobile, setOldOccMobile] = useState("");
     const [oldOccEmail, setOldOccEmail] = useState("");
+    const [existingDocuments, setExistingDocuments] = useState([]);
     const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
     const [rejectionRemark, setRejectionRemark] = useState("");
     const [rejectionRemarkError, setRejectionRemarkError] = useState("");
@@ -205,8 +207,19 @@ const PropertyTraAppforContact = () => {
                     setOldEngOwnerAddress(response.oldEngOwnerAddress);
                     setOldOccMobile(response.oldOccupantMobileNo);
                     setOldOccEmail(response.oldOccupantEmail);
+                    setExistingDocuments(
+                        (response.documentVOs || []).map((doc) => ({
+                            ...doc,
+                            documentId:
+                                doc.documentId ??
+                                doc.transactionDocumentId ??
+                                doc.mst_document_id ??
+                                null,
+                        }))
+                    );
                 }
             } catch (error) {
+                setExistingDocuments([]);
                 showToastError(getErrorMsg(error));
             } finally {
                 setLoading(false);
@@ -298,6 +311,15 @@ const PropertyTraAppforContact = () => {
         const values = formik.values;
 
         const errors = validateForm(values);
+        if (applicationFromIdFromURL === "1") {
+            if (existingDocuments.length === 0) {
+                errors.documents = "No document is attached to this application.";
+            } else if (existingDocuments.some((doc) => !doc.documentId)) {
+                errors.documents = "Document id is missing for this application.";
+            } else {
+                delete errors.documents;
+            }
+        }
         if (showErrors(errors)) return; // opens the alert and stops
 
         const body = {
@@ -322,12 +344,18 @@ const PropertyTraAppforContact = () => {
                     newOwnerEmail: values.newOwnerEmail.trim(),
                     newOccupantMobileNo: values.newOccupantMobile.trim(),
                     newOccupantEmail: values.newOccupantEmail.trim(),
-                    documentVOs: values.documents
-                        .filter((doc) => doc.documentId && doc.documentURLbase64)
-                        .map((doc) => ({
+                    documentVOs: applicationFromIdFromURL === "1"
+                        ? existingDocuments.map((doc) => ({
                             documentId: doc.documentId,
-                            documentURLbase64: doc.documentURLbase64,
-                        })),
+                            documentName: doc.documentName,
+                            documentURL: doc.documentURL,
+                        }))
+                        : values.documents
+                            .filter((doc) => doc.documentId && doc.documentURLbase64)
+                            .map((doc) => ({
+                                documentId: doc.documentId,
+                                documentURLbase64: doc.documentURLbase64,
+                            })),
                 },
             ],
         };

@@ -18,11 +18,17 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
 } from "@mui/material";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import ArrowBack from "@mui/icons-material/ArrowBack";
 import HomeWorkOutlined from "@mui/icons-material/HomeWorkOutlined";
 import EditLocationAltOutlined from "@mui/icons-material/EditLocationAltOutlined";
+import VisibilityIcon from "@mui/icons-material/Visibility";
 import useApiState from "../common/useApiState";
 import AlertMsg from "../common/alert";
 import { addressChangeApplicationSchema } from "../../utils/validation-schema";
@@ -50,6 +56,7 @@ import {
   getPropertyUpadateDetails,
   submitPropertyInfoChange,
   savePropertyUpdateDetails,
+  ViewProTransactionDoc,
 } from "../../services/assessment-services";
 
 // Theme tokens
@@ -81,6 +88,15 @@ const validateForm = (values) => {
 
   return errors;
 };
+
+const getDocId = (doc) =>
+  doc?.documentId ??
+  doc?.transactionDocumentId ??
+  doc?.mst_document_id ??
+  doc?.mstDocumentId ??
+  doc?.documentTypeId ??
+  doc?.documentKey ??
+  null;
 
 /* ------------------------------------------------------------------ */
 /*  Small layout components                                            */
@@ -168,6 +184,7 @@ const PropertyTraAppforadd = () => {
   const transactionTypeIdFromURL = searchParams.get("transactionTypeId");
   const propertyCodeFromURL = searchParams.get("propertyCode");
   const applicationNoFromURL = searchParams.get("applicationNo");
+  const applicationFromIdFromURL = searchParams.get("applicationFromId");
 
   const [propertyOwnerDetails, setPropertyOwnerDetails] = useState("");
   const [propertyOwnerDetailsEnglish, setPropertyOwnerDetailsEnglish] = useState("");
@@ -178,6 +195,7 @@ const PropertyTraAppforadd = () => {
   const [oldEngOwnerAddress, setOldEngOwnerAddress] = useState("");
   const [oldMarPropertyAddress, setOldMarPropertyAddress] = useState("");
   const [oldMarOccupantAddress, setoldMarOccupantAddress] = useState("");
+  const [existingDocuments, setExistingDocuments] = useState([]);
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
   const [rejectionRemark, setRejectionRemark] = useState("");
   const [rejectionRemarkError, setRejectionRemarkError] = useState("");
@@ -311,8 +329,17 @@ const PropertyTraAppforadd = () => {
           setOldEngOwnerAddress(response.oldEngOwnerAddress || "");
           setOldMarPropertyAddress(response.oldMarPropertyAddress || "");
           setoldMarOccupantAddress(response.oldMarOccupantAddress || "");
+          setExistingDocuments(
+            (response.documentVOs || []).map((doc) => ({
+              ...doc,
+              documentId: getDocId(doc),
+              documentURL: doc.documentURL ?? doc.documentURLbase64,
+              documentURLbase64: doc.documentURLbase64 ?? doc.documentURL,
+            })),
+          );
         }
       } catch (error) {
+        setExistingDocuments([]);
         setPropertyOwnerDetails("");
         setPropertyOwnerDetailsEnglish("");
         setMobileNo("");
@@ -351,6 +378,53 @@ const PropertyTraAppforadd = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [oldMarOwnerAddress, oldMarOccupantAddress, oldMarPropertyAddress]);
 
+  // Match the name-correction flow: applicationFromId=2 uploads; otherwise show saved documents.
+  const uploadMode = applicationFromIdFromURL === "2";
+  const isCitizenApplication = !uploadMode;
+
+  const handleDownload = async (documentName, documentURL) => {
+    try {
+      const response = await ViewProTransactionDoc(documentName, documentURL);
+      const blob = new Blob([response], {
+        type: response.type || "application/pdf",
+      });
+      const url = window.URL.createObjectURL(blob);
+      const newWindow = window.open(url, "_blank");
+      if (!newWindow) alert("Please allow popups to view the file.");
+      setTimeout(() => window.URL.revokeObjectURL(url), 10000);
+    } catch (error) {
+      showToastError(getErrorMsg(error));
+    }
+  };
+
+  const resolveDocumentIds = async (values) => {
+    if (existingDocuments.every((doc) => getDocId(doc))) {
+      return existingDocuments;
+    }
+
+    const pending = await getPropertyUpadateDetails({
+      transactionTypeKey: values.transactionTypeId,
+      applicationId: applicationNoFromURL,
+    });
+    const pendingDocuments = pending?.propertyUpdateVO?.[0]?.documentVOs || [];
+
+    const resolvedDocuments = existingDocuments.map((doc) => {
+      const matchingDocument = pendingDocuments.find(
+        (pendingDoc) =>
+          (pendingDoc.documentURL && pendingDoc.documentURL === doc.documentURL) ||
+          (pendingDoc.documentURLbase64 &&
+            pendingDoc.documentURLbase64 === doc.documentURL) ||
+          (pendingDoc.documentName &&
+            pendingDoc.documentName === doc.documentName),
+      );
+      return { ...doc, documentId: getDocId(doc) ?? getDocId(matchingDocument) };
+    });
+
+    return resolvedDocuments.some((doc) => !doc.documentId)
+      ? null
+      : resolvedDocuments;
+  };
+
   /* ---------- field change helper ---------- */
   const handleTextChange = (e) => {
     const { name, value } = e.target;
@@ -363,7 +437,30 @@ const PropertyTraAppforadd = () => {
     const values = formik.values;
 
     const errors = validateForm(values);
+    if (isCitizenApplication) {
+      if (existingDocuments.length === 0) {
+        errors.documents = "No document is attached to this application.";
+      } else {
+        delete errors.documents;
+      }
+    }
     if (showErrors(errors)) return; // opens the alert and stops
+
+    let documentsForBody = existingDocuments;
+    if (isCitizenApplication) {
+      try {
+        documentsForBody = await resolveDocumentIds(values);
+      } catch (error) {
+        showToastError(getErrorMsg(error));
+        return;
+      }
+      if (!documentsForBody) {
+        showToastError(
+          "Document id is missing for this application. Please contact support.",
+        );
+        return;
+      }
+    }
 
     const body = {
       requestId: generateUUID(),
@@ -391,12 +488,18 @@ const PropertyTraAppforadd = () => {
           newEngPropertyAddress: values.engPropertyAddress.trim(),
           oldMarPropertyAddress: oldMarPropertyAddress,
           oldMarOccupantAddress: oldMarOccupantAddress,
-          documentVOs: values.documents
-            .filter((doc) => doc.documentId && doc.documentURLbase64)
-            .map((doc) => ({
-              documentId: doc.documentId,
-              documentURLbase64: doc.documentURLbase64,
-            })),
+          documentVOs: isCitizenApplication
+            ? documentsForBody.map((doc) => ({
+                documentId: doc.documentId,
+                documentName: doc.documentName,
+                documentURL: doc.documentURL,
+              }))
+            : values.documents
+                .filter((doc) => doc.documentId && doc.documentURLbase64)
+                .map((doc) => ({
+                  documentId: doc.documentId,
+                  documentURLbase64: doc.documentURLbase64,
+                })),
         },
       ],
     };
@@ -712,11 +815,40 @@ const PropertyTraAppforadd = () => {
                 />
               }
             >
-              <Grid container spacing={3}>
-                <Grid container item spacing={3} xs={12}>
-                  <PropertyDocumentsForm />
+              {isCitizenApplication ? (
+                <Table size="small" sx={{ width: "100%" }}>
+                  <TableHead>
+                    <TableRow sx={{ bgcolor: "#EEF2F7" }}>
+                      <TableCell>Sr.</TableCell>
+                      <TableCell>{labels.docs[lang]}</TableCell>
+                      <TableCell align="center">View</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {existingDocuments.map((doc, index) => (
+                      <TableRow key={doc.documentId ?? index}>
+                        <TableCell>{index + 1}</TableCell>
+                        <TableCell>{doc.documentName}</TableCell>
+                        <TableCell align="center">
+                          <VisibilityIcon
+                            fontSize="small"
+                            onClick={() =>
+                              handleDownload(doc.documentName, doc.documentURL)
+                            }
+                            sx={{ color: MINT, cursor: "pointer" }}
+                          />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              ) : (
+                <Grid container spacing={3}>
+                  <Grid container item spacing={3} xs={12}>
+                    <PropertyDocumentsForm />
+                  </Grid>
                 </Grid>
-              </Grid>
+              )}
 
               {fieldErrors.documents && (
                 <Typography color="error" variant="body2" align="center" sx={{ mt: 2 }}>
