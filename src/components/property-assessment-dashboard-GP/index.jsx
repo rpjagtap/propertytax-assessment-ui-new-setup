@@ -45,7 +45,7 @@ import {
   getAllProTransactions,
   getPropertyTransactionStages,
   getGatByZonekey,
-  getTransactionDashboardZo,
+  getPendingTransactionAssessment,
   getZoneByProfile,
 } from "../../services/assessment-services";
 import FormButtons from "../common/buttons";
@@ -172,7 +172,7 @@ const PropertyAssessmentDashboardGP = () => {
       try {
         setLoading(true);
         const [allProTransactionsRes, statesRes, zonesRes] = await Promise.all([
-          getAllProTransactions(),
+          getAllProTransactions("Assessment"),
           getPropertyTransactionStages(),
           getZoneByProfile(),
         ]);
@@ -220,17 +220,17 @@ const PropertyAssessmentDashboardGP = () => {
   const handleSubmit = async () => {
     const { formStatus, zoneKey, gatKey, fromDate, toDate, transactionTypeKey } = formik.values;
     const body = {
-      formStatus,
       zoneKey,
       gatKey,
       fromDate,
       toDate,
-      transactionTypeKey,
+      transactionTypeKey: Number(transactionTypeKey) || 1,
+      formStatus: formStatus || "SR1 Pending",
     };
     try {
       setLoading(true);
-      const res = await getTransactionDashboardZo(body);
-      setPendingAppCountData(res?.propertyUpdateVO || []);
+      const res = await getPendingTransactionAssessment(body);
+      setPendingAppCountData(res?.propertyTransactionVO || res?.propertyUpdateVO || []);
       setPage(1); // jump back to page 1 on a fresh search
     } catch (error) {
       showToastError(getErrorMsg(error));

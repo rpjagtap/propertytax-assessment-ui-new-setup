@@ -5,6 +5,7 @@ import ScrollTop from "../common/scrollTop";
 import ScrollBottom from "../common/scrollBottom";
 import {
   CircularProgress,
+  Button,
   Grid,
   Link,
   MenuItem,
@@ -15,6 +16,7 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableHead,
   TableRow,
   TextField,
   Box,
@@ -65,7 +67,7 @@ const ROUTE_BY_TRANSACTION_TYPE = {
 // sessionStorage key used to restore the last search when the user comes Back
 const FILTER_KEY = "propertyTxnDashboardState";
 
-const PropertyTransactionDashboard = () => {
+const PropertyTransactionDashboard = ({ assessmentOnly = false }) => {
   const initialState = {
     fromDate: getCurrentDate(),
     toDate: getCurrentDate(),
@@ -140,7 +142,7 @@ const PropertyTransactionDashboard = () => {
       try {
         setLoading(true);
         const [allProTransactionsRes, zonesRes] = await Promise.all([
-          getAllProTransactions(),
+          getAllProTransactions(assessmentOnly ? "Assessment" : "Update"),
           getZoneByProfile(),
         ]);
         setZoneKeys(zonesRes.zoneLst);
@@ -155,7 +157,7 @@ const PropertyTransactionDashboard = () => {
       }
     };
     loadData();
-  }, []);
+  }, [assessmentOnly]);
 
   useEffect(() => {
     formik.setFieldValue("gatKey", "");
@@ -192,13 +194,25 @@ const PropertyTransactionDashboard = () => {
 
   /* ---------- Actions ---------- */
   const fetchList = async (body, restore) => {
-    lastSearchRef.current = body;
+    // The assessment list uses the same filters selected on screen. Keep the
+    // payload limited to the endpoint's filter fields (dates are DD/MM/YYYY).
+    const requestBody = assessmentOnly
+      ? {
+          zoneKey: body.zoneKey,
+          gatKey: body.gatKey,
+          transactionTypeKey: body.transactionTypeKey,
+          fromDate: body.fromDate,
+          toDate: body.toDate,
+        }
+      : body;
+    lastSearchRef.current = requestBody;
     try {
       setLoading(true);
-      const res = await getTransactionDashboard(body);
-      setPendingAppCountData(
-        Array.isArray(res?.propertyTransactionVO) ? res.propertyTransactionVO : [],
-      );
+      const res = await getTransactionDashboard(requestBody);
+      const rows = Array.isArray(res?.propertyTransactionVO)
+        ? res.propertyTransactionVO
+        : [];
+      setPendingAppCountData(rows);
       setPage(restore?.page || 1);
       setSearchTerm(restore?.searchTerm || "");
       setShowTable(true);
@@ -253,13 +267,29 @@ const PropertyTransactionDashboard = () => {
     transactionTypeId,
     applicationFromId,
   ) => {
+    const resolvedTransactionTypeId = transactionTypeId ?? (assessmentOnly ? 1 : "");
+
+    // Keep the original assessment flow for new property applications.
+    if (assessmentOnly && String(resolvedTransactionTypeId) === "1") {
+      const application = pendingAppCountData.find(
+        (item) => String(item.applicationId) === String(applicationId),
+      );
+      navigate(
+        `/ProcessPropertyAssessmentApplication?applicationNo=${encodeURIComponent(applicationId)}`,
+        { state: { assessmentApplication: application } },
+      );
+      return;
+    }
+
+    const assessmentContext = assessmentOnly ? "&serviceName=Assessment" : "";
     const queryParams =
       `applicationNo=${encodeURIComponent(applicationId)}` +
       `&transactionTypeId=${encodeURIComponent(transactionTypeId)}` +
       `&propertyCode=${encodeURIComponent(propertyCode)}` +
-      `&applicationFromId=${encodeURIComponent(applicationFromId)}`;
+      `&applicationFromId=${encodeURIComponent(applicationFromId ?? 2)}` +
+      assessmentContext;
 
-    const route = ROUTE_BY_TRANSACTION_TYPE[String(transactionTypeId)];
+    const route = ROUTE_BY_TRANSACTION_TYPE[String(resolvedTransactionTypeId)];
     if (route) navigate(`${route}?${queryParams}`);
   };
 
@@ -295,15 +325,16 @@ const PropertyTransactionDashboard = () => {
               <Form>
                 <Card
                   elevation={4}
-                  sx={{ borderRadius: 3, mt: 2, mb: 3, overflow: "hidden" }}
+                  sx={{ borderRadius: assessmentOnly ? 2 : 3, mt: 2, mb: 3, overflow: "hidden", border: assessmentOnly ? "1px solid #d6dcd8" : undefined, boxShadow: assessmentOnly ? "0 2px 10px rgba(28,43,39,.06)" : undefined, bgcolor: assessmentOnly ? "#fff" : undefined }}
                 >
                   {/* Header band */}
                   <Box
                     sx={{
                       px: 3,
                       py: 2.5,
-                      background:
-                        "linear-gradient(90deg, #12233F 0%, #1B3A63 100%)",
+                      background: assessmentOnly
+                        ? "linear-gradient(90deg, #0d233f 0%, #14406a 100%)"
+                        : "linear-gradient(90deg, #12233F 0%, #1B3A63 100%)",
                       display: "flex",
                       alignItems: "center",
                       gap: 2,
@@ -321,12 +352,12 @@ const PropertyTransactionDashboard = () => {
                       <ReceiptLongOutlined />
                     </Avatar>
                     <Box sx={{ flexGrow: 1 }}>
-                      <Typography
-                        sx={{ color: "#fff", fontWeight: 600, fontSize: 18 }}
-                      >
-                        {labels?.PropertyTransactionDashboard?.[lang] ||
-                          "Property Transaction Dashboard"}
-                      </Typography>                     
+                      <Typography sx={{ color: "#fff", fontWeight: 600, fontSize: 18 }}>
+                        {assessmentOnly
+                          ? (lang === "ma" ? "मालमत्ता कर आकारणी अर्ज" : "Property Assessment Applications")
+                          : (labels?.PropertyTransactionDashboard?.[lang] || "Property Transaction Dashboard")}
+                      </Typography>
+                      {assessmentOnly && <Typography sx={{ color: "rgba(255,255,255,.76)", fontSize: 13, mt: .25 }}>{lang === "ma" ? "सबमिट केलेले अर्ज तपासा आणि पुढील प्रक्रिया सुरू ठेवा" : "Review submitted requests and continue processing"}</Typography>}
                     </Box>
 
                     {!!pendingAppCountData?.length && (
@@ -340,10 +371,10 @@ const PropertyTransactionDashboard = () => {
                     )}
                   </Box>
 
-                  <CardContent sx={{ px: 3, py: 3 }}>
+                  <CardContent sx={{ px: { xs: 1.5, sm: 3 }, py: 3, bgcolor: assessmentOnly ? "#fff" : undefined }}>
                     <Grid container spacing={3}>
                       <Grid item xs={12}>
-                        <Card variant="outlined" sx={{ borderRadius: 2 }}>
+                        <Card variant="outlined" sx={{ borderRadius: 2, borderColor: assessmentOnly ? "#d6dcd8" : undefined, bgcolor: assessmentOnly ? "#fbfcfa" : undefined }}>
                           <CardHeader
                             avatar={
                               <SearchOutlined sx={{ color: "text.secondary" }} />
@@ -395,7 +426,7 @@ const PropertyTransactionDashboard = () => {
 
                     <Divider sx={{ my: 3 }} />
 
-                    {/* Buttons: Show + New Application (original button kept as is) */}
+                    {/* Keep New Application available only on the regular transaction dashboard. */}
                     <Grid container justifyContent="center" alignItems="center">
                       <Grid
                         item
@@ -415,23 +446,25 @@ const PropertyTransactionDashboard = () => {
                           submitBtnLabel="Show"
                           isSubmitIcon={false}
                         />
-                        <button
-                          type="button"
-                          onClick={() => navigate("/PropertyTransactions")}
-                          style={{
-                            marginLeft: "10px",
-                            padding: "8px",
-                            background: "#d2b019ff",
-                            color: "#fff",
-                            border: "none",
-                            borderRadius: "4px",
-                            cursor: "pointer",
-                            marginTop: "10px",
-                            width: "75%",
-                          }}
-                        >
-                          {labels.NewApplication[lang]}
-                        </button>
+                        {!assessmentOnly && (
+                          <button
+                            type="button"
+                            onClick={() => navigate("/PropertyTransactions")}
+                            style={{
+                              marginLeft: "10px",
+                              padding: "8px",
+                              background: "#d2b019ff",
+                              color: "#fff",
+                              border: "none",
+                              borderRadius: "4px",
+                              cursor: "pointer",
+                              marginTop: "10px",
+                              width: "75%",
+                            }}
+                          >
+                            {labels.NewApplication[lang]}
+                          </button>
+                        )}
                       </Grid>
                     </Grid>
                   </CardContent>
@@ -441,7 +474,7 @@ const PropertyTransactionDashboard = () => {
 
             {/* Results */}
             {showTable && (
-              <Paper elevation={3} sx={{ borderRadius: 3, overflow: "hidden" }}>
+              <Paper elevation={assessmentOnly ? 0 : 3} sx={{ borderRadius: assessmentOnly ? 2 : 3, overflow: "hidden", border: assessmentOnly ? "1px solid #d6dcd8" : undefined, bgcolor: "#fff" }}>
                 <Box
                   sx={{
                     px: 2.5,
@@ -540,13 +573,12 @@ const PropertyTransactionDashboard = () => {
                           </TableCell>
                         </TableRow>
                       ) : paginatedData.length ? (
-                        paginatedData.map((item, index) => (
+                        paginatedData.map((item, index) => {
+                          return (
                           <TableRow
                             key={`${item.applicationId}-${index}`}
                             hover
-                            sx={{
-                              "& td": { padding: "8px 12px", fontSize: "13px" },
-                            }}
+                            sx={{ "& td": { padding: "8px 12px", fontSize: "13px" } }}
                           >
                             <TableCell align="center">
                               {(page - 1) * rowsPerPage + index + 1}
@@ -565,7 +597,7 @@ const PropertyTransactionDashboard = () => {
                                   handleCountClick(
                                     item.applicationId,
                                     item.propertyCode,
-                                    item.transactionTypeId,
+                                    item.transactionTypeId ?? item.transactionTypeKey,
                                     item.applicationFromId,
                                   )
                                 }
@@ -584,7 +616,8 @@ const PropertyTransactionDashboard = () => {
                               {item.applicantMobile}
                             </TableCell>
                           </TableRow>
-                        ))
+                          );
+                        })
                       ) : (
                         <TableRow>
                           <TableCell colSpan={6} align="center">

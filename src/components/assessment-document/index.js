@@ -14,6 +14,7 @@ import {
     Button
 } from "@mui/material";
 import DashBoardContainer from "../layout/dashboard-container";
+import { useNavigate } from "react-router-dom";
 import {
     generatesr1,
     saveSr,
@@ -95,6 +96,7 @@ const buildProposalAssessmentRows = (srGenarationVO = []) => {
 
 
 const PropertyTaxDocumentBundle = () => {
+    const navigate = useNavigate();
     const noticeRef = useRef(null);
     const proposalRef = useRef(null);
     const pahaniRef = useRef(null);
@@ -281,7 +283,41 @@ const PropertyTaxDocumentBundle = () => {
 
             // localStorage.removeItem("applicationId");
             // localStorage.removeItem("transactionTypeId");
-            console.error("PDF Saved");
+            const savedTransactionId = String(sr1Data?.transactionId || applicationId || "");
+            let queue = [];
+            try {
+                queue = JSON.parse(localStorage.getItem("assessmentDocumentQueue") || "[]");
+            } catch (error) {
+                console.error("Could not read assessment document queue:", error);
+            }
+
+            if (Array.isArray(queue) && queue.length) {
+                const currentIndex = queue.findIndex(
+                    (item) => String(item.transactionId) === savedTransactionId,
+                );
+                const remaining = currentIndex >= 0
+                    ? queue.filter((_, index) => index !== currentIndex)
+                    : queue.slice(1);
+
+                if (remaining.length) {
+                    localStorage.setItem("assessmentDocumentQueue", JSON.stringify(remaining));
+                    localStorage.setItem("applicationId", remaining[0].transactionId);
+                    localStorage.setItem("transactionTypeId", String(remaining[0].transactionTypeId));
+                    pdfSavedRef.current = false;
+                    setSr1Data(undefined);
+                    setApplicationId(remaining[0].transactionId);
+                    setTransactionTypeId(String(remaining[0].transactionTypeId));
+                } else {
+                    localStorage.removeItem("assessmentDocumentQueue");
+                    localStorage.removeItem("applicationId");
+                    localStorage.removeItem("transactionTypeId");
+                    if (!localStorage.getItem("assessmentDocumentReturnPath")) {
+                        navigate("/ProcessPropertyAssessmentApplication");
+                    }
+                }
+            } else {
+                console.error("PDF Saved");
+            }
         } catch (error) {
             console.error("PDF Save Error", error);
         }
@@ -460,6 +496,18 @@ const PropertyTaxDocumentBundle = () => {
                     }}
                 >
                     Print
+                </Button>
+                <Button
+                    variant="outlined"
+                    className="no-print"
+                    onClick={() => {
+                        const returnPath = localStorage.getItem("assessmentDocumentReturnPath");
+                        localStorage.removeItem("assessmentDocumentReturnPath");
+                        navigate(returnPath || "/ProcessPropertyAssessmentApplication");
+                    }}
+                    sx={{ mb: 1, ml: 1, "@media print": { display: "none" } }}
+                >
+                    Close notice
                 </Button>
 
                 {/* =========================================================

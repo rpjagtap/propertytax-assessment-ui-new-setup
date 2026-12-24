@@ -1,991 +1,300 @@
-import React, { useEffect, useMemo, useState } from "react";
-import DashBoardContainer from "../layout/dashboard-container";
+import React, { useEffect, useState } from "react";
+import { Box, FormControlLabel, Grid, Paper, Radio, RadioGroup, Typography } from "@mui/material";
 import { Form, FormikProvider, useFormik } from "formik";
+import { useNavigate } from "react-router-dom";
+import { useSelector } from "react-redux";
+import DashBoardContainer from "../layout/dashboard-container";
 import ScrollTop from "../common/scrollTop";
 import ScrollBottom from "../common/scrollBottom";
-import {
-  Grid,
-  Typography,
-  Box,
-  TextField,
-  Button,
-  Card,
-  CardHeader,
-  CardContent,
-  Avatar,
-  Divider,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableRow,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-} from "@mui/material";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import VisibilityIcon from "@mui/icons-material/Visibility";
-import ArrowBack from "@mui/icons-material/ArrowBack";
-import HomeWorkOutlined from "@mui/icons-material/HomeWorkOutlined";
-import EditLocationAltOutlined from "@mui/icons-material/EditLocationAltOutlined";
+import SelectInput from "../form-fields/select-input";
+import TextInput from "../form-fields/text-input";
+import NumericTextInput from "../form-fields/numeric-text-input";
+import FormButtons from "../common/buttons";
 import useApiState from "../common/useApiState";
 import AlertMsg from "../common/alert";
-import { namChangeApplicationSchema } from "../../utils/validation-schema";
-import { labels } from "../../lang/labels";
-import { useSelector } from "react-redux";
-import SelectInput from "../form-fields/select-input";
-import { getErrorMsg } from "../../utils/helpers";
 import { showToastError, showToastSuccess } from "../common/toastHelper";
-import PropertyDocumentsForm from "../sr-register/propertyDocumentsForm";
-import FormButtons from "../common/buttons";
-import GlossyAlert from "../common/glossyAlert/glossyAlert";
-import useFormAlert from "../common/useFormAlert/useFormAlert";
-import {
-  checkText,
-  checkName,
-  checkSelect,
-  checkDocuments,
-  cleanInput,
-} from "../common/formValidation/formValidation";
-
+import { getErrorMsg } from "../../utils/helpers";
+import { propertyAssessmentApplicationSchema } from "../../utils/validation-schema";
 import {
   getAllProTransactions,
   getGatByZonekey,
   getZoneByProfile,
-  getPropertyForUpadate,
-  getPropertyUpadateDetails,
-  submitPropertyInfoChange,
-  savePropertyUpdateDetails,
-  ViewProTransactionDoc,
+  submitPropertyTransactionApplication,
+  validatePropertyCode,
 } from "../../services/assessment-services";
 
-// Theme tokens
-const NAVY = "#12233F";
-const NAVY_LIGHT = "#1B3A63";
-const MINT = "#0F6E56";
-const MINT_BG = "#E1F5EE";
-
-/* ------------------------------------------------------------------ */
-/*  Page rules (the checks themselves live in utils/form-validation)   */
-/* ------------------------------------------------------------------ */
-const NAME_FIELDS = [
-  "marPropertyName",
-  "engPropertyName",
-  "marPropertyOccupantName",
-  "engPropertyOccupantName",
-];
-
-/**
- * Reads the document id from a document object, whatever the API calls it.
- * Add the real key name here if the console log shows a different one.
- */
-const getDocId = (doc) =>
-  doc?.documentId ??
-  doc?.transactionDocumentId ??
-  doc?.mst_document_id ??
-  doc?.mstDocumentId ??
-  doc?.documentTypeId ??
-  doc?.documentKey ??
-  null;
-
-/**
- * Returns { fieldName: "message" } - empty object when everything is valid.
- * uploadMode = true  -> user uploads new documents (applicationFromId === "2")
- * uploadMode = false -> documents come from the API (existingDocsCount)
- */
-const validateForm = (values, uploadMode, existingDocsCount) => {
-  const errors = {};
-  const set = (field, err) => {
-    if (err) errors[field] = err;
-  };
-
-  set("zoneKey", checkSelect(values.zoneKey, "a zone"));
-  set("gatKey", checkSelect(values.gatKey, "a gat"));
-  set("remark", checkText(values.remark, "Remark", 3));
-  set(
-    "marPropertyName",
-    checkName(values.marPropertyName, "New owner name (Marathi)"),
-  );
-  set(
-    "engPropertyName",
-    checkName(values.engPropertyName, "New owner name (English)"),
-  );
-  set(
-    "marPropertyOccupantName",
-    checkName(values.marPropertyOccupantName, "New occupant name (Marathi)"),
-  );
-  set(
-    "engPropertyOccupantName",
-    checkName(values.engPropertyOccupantName, "New occupant name (English)"),
-  );
-  set(
-    "documents",
-    uploadMode
-      ? checkDocuments(values.documents)
-      : existingDocsCount === 0
-        ? "No document is attached to this application. At least one document is required."
-        : null,
-  );
-
-  return errors;
+const initialValues = {
+  transactionTypeId: "", zoneKey: "", gatKey: "", propertyCode: "", applicantName: "",
+  applicantMobile: "", applicantEmail: "", assessmentType: "", noOfTenaments: "",
+  societyName: "", surveyGatBlockNo: "", landmark: "", village: "", pincode: "",
 };
 
-/* ------------------------------------------------------------------ */
-/*  Small layout components                                            */
-/* ------------------------------------------------------------------ */
-const FieldRow = ({ label, children }) => (
-  <Grid item xs={12} md={6}>
-    <Box display="flex" alignItems="flex-start">
-      <Box minWidth={160} pt={0.5}>
-        <Typography fontWeight={600} fontSize={14} color={NAVY}>
-          {label}:
-        </Typography>
-      </Box>
-      {children}
-    </Box>
-  </Grid>
-);
-
-const SectionCard = ({ icon, title, subtitle, children, footer }) => (
-  <Card elevation={3} sx={{ borderRadius: 3, mb: 3, overflow: "hidden" }}>
-    {title && (
-      <>
-        <CardHeader
-          avatar={
-            <Avatar
-              sx={{ bgcolor: MINT_BG, color: MINT, width: 36, height: 36 }}
-            >
-              {icon}
-            </Avatar>
-          }
-          title={title}
-          titleTypographyProps={{ fontWeight: 700, fontSize: 16, color: NAVY }}
-          subheader={subtitle}
-          sx={{ pb: 1 }}
-        />
-        <Divider />
-      </>
-    )}
-    <CardContent sx={{ p: 3 }}>{children}</CardContent>
-    {footer && (
-      <>
-        <Divider />
-        <Box
-          sx={{
-            p: 2,
-            display: "flex",
-            justifyContent: "center",
-            bgcolor: "#FAFBFD",
-          }}
-        >
-          {footer}
-        </Box>
-      </>
-    )}
-  </Card>
-);
-
 function generateUUID() {
-  if (typeof crypto !== "undefined" && crypto.randomUUID) {
-    return crypto.randomUUID();
-  }
-  if (typeof crypto !== "undefined" && crypto.getRandomValues) {
-    const buf = new Uint8Array(16);
-    crypto.getRandomValues(buf);
-    buf[6] = (buf[6] & 0x0f) | 0x40;
-    buf[8] = (buf[8] & 0x3f) | 0x80;
-    return [...buf]
-      .map((b, i) =>
-        [4, 6, 8, 10].includes(i)
-          ? "-" + b.toString(16).padStart(2, "0")
-          : b.toString(16).padStart(2, "0"),
-      )
-      .join("");
-  }
+  if (typeof window !== "undefined" && window.crypto?.randomUUID) return window.crypto.randomUUID();
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0;
-    const v = c === "x" ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
+    return (c === "x" ? r : (r & 3) | 8).toString(16);
   });
 }
 
-/* ------------------------------------------------------------------ */
-/*  Main component                                                     */
-/* ------------------------------------------------------------------ */
-const PropertyTranApplication = () => {
+const PropertyAssessmentApplication = () => {
   const lang = useSelector((state) => state.userDetails.lang);
-  const currentUserId = useSelector(
-    (state) => state.userDetails.userInfo.userId,
-  );
+  const t = (english, marathi) => (lang === "ma" ? marathi : english);
   const { setLoading, error, setError } = useApiState();
+  const [transactionTypes, setTransactionTypes] = useState([]);
+  const [zones, setZones] = useState([]);
+  const [gats, setGats] = useState([]);
+  const [isPropertyCodeValid, setIsPropertyCodeValid] = useState(false);
   const navigate = useNavigate();
 
-  const [allTrsactions, setAllTrsactions] = useState([]);
-  const [zoneKeys, setZoneKeys] = useState([]);
-  const [gatKeys, setGatKeys] = useState([]);
-  const [searchParams] = useSearchParams();
-  const transactionTypeIdFromURL = searchParams.get("transactionTypeId");
-  const propertyCodeFromURL = searchParams.get("propertyCode");
-  const applicationNoFromURL = searchParams.get("applicationNo");
-  const applicationFromIdFromURL = searchParams.get("applicationFromId");
-
-  const [propertyOwnerDetails, setPropertyOwnerDetails] = useState("");
-  const [propertyOwnerDetailsEnglish, setPropertyOwnerDetailsEnglish] =
-    useState("");
-  const [mobileNo, setMobileNo] = useState("");
-  const [occupant, setOccupant] = useState("");
-  const [occupantEnglish, setOccupantEnglish] = useState("");
-  const [ResponseData, setResponseData] = useState([]);
-  const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
-  const [rejectionRemark, setRejectionRemark] = useState("");
-  const [rejectionRemarkError, setRejectionRemarkError] = useState("");
-
-  // red field errors + glossy alert state
-  const {
-    fieldErrors,
-    alertState,
-    showErrors,
-    closeAlert,
-    clearFieldError,
-    registerRef,
-  } = useFormAlert();
-
-  const initialState = {
-    marPropertyName: "",
-    engPropertyName: "",
-    marPropertyOccupantName: "",
-    engPropertyOccupantName: "",
-    transactionTypeId: "",
-    zoneKey: "",
-    gatKey: "",
-    remark: "",
-    newMarOwnerName: "",
-    newEngOwnerName: "",
-    newMarOccupantName: "",
-    newEngOccupantName: "",
-    documents: [
-      {
-        documentId: "",
-        documentURLbase64: "",
-      },
-    ],
-  };
-
   const formik = useFormik({
-    initialValues: initialState,
-    enableReinitialize: false,
-    validationSchema: namChangeApplicationSchema,
-    validateOnMount: true,
-    onSubmit: (values) => {
-      alert(JSON.stringify(values, null, 2));
-    },
+    initialValues,
+    validationSchema: propertyAssessmentApplicationSchema,
+    onSubmit: () => submitApplication(),
   });
 
-  const transactionsOptions = useMemo(
-    () =>
-      allTrsactions.map((item) => ({
-        value: item.id,
-        label: item.marTransactionTypeName,
-      })),
-    [allTrsactions],
-  );
+  const isNavin = String(formik.values.transactionTypeId) === "1";
+  const requiresPropertyCode = !isNavin && Boolean(formik.values.transactionTypeId);
+  const isSociety = formik.values.assessmentType === "Society";
+  const prakarOptions = transactionTypes
+    .filter((item) => item.transactionTypeIsActive === "Y")
+    .map((item) => ({
+      id: item.id,
+      label: lang === "ma" ? item.marTransactionTypeName : item.engTransactionTypeName,
+    }));
 
-  // Set transaction type from URL
   useEffect(() => {
-    if (transactionTypeIdFromURL && transactionsOptions.length > 0) {
-      const match = transactionsOptions.find(
-        (item) => String(item.value) === String(transactionTypeIdFromURL),
-      );
-      if (match) {
-        formik.setFieldValue("transactionTypeId", match.value);
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [transactionTypeIdFromURL, transactionsOptions]);
-
-  // Load transaction types + zones (once)
-  useEffect(() => {
-    const loadData = async () => {
+    (async () => {
       try {
         setLoading(true);
-        const [allProTransactionsRes, zonesRes] = await Promise.all([
-          getAllProTransactions(),
+        const [typesRes, zonesRes] = await Promise.all([
+          getAllProTransactions("Assessment"),
           getZoneByProfile(),
         ]);
-        setAllTrsactions(allProTransactionsRes);
-        setZoneKeys(zonesRes.zoneLst);
-        if (zonesRes.zoneLst.length === 1) {
-          formik.setFieldValue("zoneKey", zonesRes.zoneLst[0].value);
-        }
-      } catch (error) {
-        showToastError(getErrorMsg(error));
+        setTransactionTypes(Array.isArray(typesRes) ? typesRes : []);
+        const zoneList = zonesRes?.zoneLst || [];
+        setZones(zoneList);
+        if (zoneList.length === 1) formik.setFieldValue("zoneKey", zoneList[0].value);
+      } catch (e) {
+        showToastError(getErrorMsg(e));
       } finally {
         setLoading(false);
       }
-    };
-    loadData();
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Load gats whenever the zone changes
   useEffect(() => {
+    setGats([]);
     formik.setFieldValue("gatKey", "");
-    setGatKeys([]);
-    const loadGatData = async () => {
+    if (!formik.values.zoneKey) return;
+    (async () => {
       try {
         setLoading(true);
-        const gatRes = await getGatByZonekey({
-          zoneKey: formik.values.zoneKey,
-        });
-        setGatKeys(gatRes.gatLst);
-        if (gatRes.gatLst.length === 1) {
-          formik.setFieldValue("gatKey", gatRes.gatLst[0].value);
-        }
-      } catch (error) {
-        showToastError(getErrorMsg(error));
+        const res = await getGatByZonekey({ zoneKey: formik.values.zoneKey });
+        const gatList = res?.gatLst || [];
+        setGats(gatList);
+        if (gatList.length === 1) formik.setFieldValue("gatKey", gatList[0].value);
+      } catch (e) {
+        showToastError(getErrorMsg(e));
       } finally {
         setLoading(false);
       }
-    };
-    if (formik.values.zoneKey) {
-      loadGatData();
-    }
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formik.values.zoneKey]);
 
-  // Fetch property only when propertyCode, zoneKey AND gatKey are all available
-  useEffect(() => {
-    if (
-      !propertyCodeFromURL ||
-      !formik.values.zoneKey ||
-      !formik.values.gatKey
-    ) {
+  const submitApplication = async () => {
+    const v = formik.values;
+    if (requiresPropertyCode && (!String(v.propertyCode || "").trim() || !isPropertyCodeValid)) {
+      showToastError("Please enter and validate the Property Code.");
       return;
     }
 
-    const fetchData = async () => {
-      try {
-        setLoading(true);
-        const ownerResponse = await getPropertyForUpadate({
-          propertyCode: propertyCodeFromURL,
-          transactionTypeKey: transactionTypeIdFromURL,
-          zoneKey: formik.values.zoneKey,
-          gatKey: formik.values.gatKey,
-        });
-
-        if (ownerResponse) {
-          setPropertyOwnerDetails(ownerResponse.oldMarOwnerName || "");
-          setPropertyOwnerDetailsEnglish(ownerResponse.oldEngOwnerName || "");
-          setOccupant(ownerResponse.oldMarOccupantName || "");
-          setOccupantEnglish(ownerResponse.oldEngOccupantName || "");
-
-          // TEMP: remove after you have confirmed the real key name
-          console.log("documentVOs raw:", ownerResponse?.documentVOs);
-
-          setResponseData(
-            (ownerResponse?.documentVOs || []).map((doc) => {
-              const documentId = getDocId(doc);
-              return {
-                ...doc,
-                documentId,
-                mst_document_id: doc.mst_document_id ?? documentId,
-              };
-            }),
-          );
-        }
-      } catch (error) {
-        setPropertyOwnerDetails("");
-        setPropertyOwnerDetailsEnglish("");
-        setOccupant("");
-        setOccupantEnglish("");
-        setResponseData([]);
-        showToastError(getErrorMsg(error));
-      } finally {
-        setLoading(false);
-      }
+    const transaction = {
+      transactionTypeId: Number(v.transactionTypeId),
+      zoneKey: Number(v.zoneKey),
+      gatKey: Number(v.gatKey),
+      applicantName: v.applicantName.trim(),
+      applicantMobile: v.applicantMobile,
+      applicantEmail: v.applicantEmail.trim(),
+      documentVOs: [],
     };
-    fetchData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    propertyCodeFromURL,
-    transactionTypeIdFromURL,
-    applicationNoFromURL,
-    formik.values.zoneKey,
-    formik.values.gatKey,
-  ]);
-
-  // Prefill the new-name fields with the current names.
-  useEffect(() => {
-    if (propertyOwnerDetails || occupant) {
-      formik.resetForm({
-        values: {
-          ...formik.values,
-          marPropertyName:
-            propertyOwnerDetails || formik.values.marPropertyName,
-          marPropertyOccupantName:
-            occupant || formik.values.marPropertyOccupantName,
-        },
+    if (requiresPropertyCode) transaction.propertyCode = v.propertyCode.trim();
+    if (isNavin) {
+      Object.assign(transaction, {
+        assessmentType: v.assessmentType,
+        surveyGatBlockNo: v.surveyGatBlockNo.trim(),
+        landmark: v.landmark.trim(),
+        village: v.village.trim(),
+        pincode: v.pincode,
       });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [propertyOwnerDetails, occupant]);
-
-  const documents = ResponseData;
-  const uploadMode = applicationFromIdFromURL === "2";
-
-  const handleDownload = async (documentName, documentURLbase64) => {
-    try {
-      const response = await ViewProTransactionDoc(
-        documentName,
-        documentURLbase64,
-      );
-      const contentType = response.type || "application/pdf";
-      const blob = new Blob([response], { type: contentType });
-      const url = window.URL.createObjectURL(blob);
-
-      const newWindow = window.open(url, "_blank");
-      if (!newWindow) {
-        alert("Please allow popups to view the file.");
+      if (isSociety) {
+        Object.assign(transaction, {
+          noOfTenaments: Number(v.noOfTenaments),
+          societyName: v.societyName.trim(),
+        });
       }
-      setTimeout(() => window.URL.revokeObjectURL(url), 10000);
-    } catch (error) {
-      console.error("Download failed:", error);
     }
-  };
-
-  /**
-   * Citizen-applied (applicationFromId = 1): the documents come from the API
-   * and may not carry a documentId. Fill the missing ids from the saved
-   * application details. Returns the documents with ids, or null when an id
-   * is still missing (the caller must stop in that case).
-   */
-  const resolveDocumentIds = async (values) => {
-    if (documents.every((d) => getDocId(d))) return documents;
-
-    const pending = await getPropertyUpadateDetails({
-      transactionTypeKey: values.transactionTypeId,
-      applicationId: applicationNoFromURL,
-    });
-    const pendingDocs = pending?.propertyUpdateVO?.[0]?.documentVOs || [];
-
-    // TEMP: remove after you have confirmed the real key name
-    console.log("pending docs:", pendingDocs);
-
-    const resolved = documents.map((doc) => {
-      const match = pendingDocs.find(
-        (p) =>
-          (p.documentURL && p.documentURL === doc.documentURLbase64) ||
-          (p.documentURLbase64 &&
-            p.documentURLbase64 === doc.documentURLbase64) ||
-          (p.documentName && p.documentName === doc.documentName),
-      );
-      return { ...doc, documentId: getDocId(doc) ?? getDocId(match) };
-    });
-
-    return resolved.some((d) => !d.documentId) ? null : resolved;
-  };
-
-  /* ---------- field change helper ---------- */
-  const handleTextChange = (e) => {
-    const { name, value } = e.target;
-    const kind = NAME_FIELDS.includes(name) ? "name" : "text";
-    formik.setFieldValue(name, cleanInput(name, value, kind));
-    clearFieldError(name);
-  };
-
-  /* ---------- submit ---------- */
-  const handleSubmit = async () => {
-    const values = formik.values;
-
-    const errors = validateForm(values, uploadMode, documents.length);
-    if (showErrors(errors)) return; // opens the alert and stops
 
     try {
       setLoading(true);
-
-      // applicationFromId = 1: make sure every document has a documentId
-      let docsForBody = documents;
-      if (!uploadMode) {
-        const resolved = await resolveDocumentIds(values);
-        if (!resolved) {
-          showToastError(
-            "Document id is missing for this application. Please contact support.",
-          );
-          return; // never send null ids, ZO would get a null pointer
-        }
-        docsForBody = resolved;
-      }
-
-      const body = {
+      const res = await submitPropertyTransactionApplication({
+        applicationFromId: 2,
         requestId: generateUUID(),
         channelName: "PropertyTax",
-        propertyUpdateVOs: [
-          {
-            transactionTypeKey: values.transactionTypeId,
-            propertyCode: propertyCodeFromURL,
-            zoneKey: values.zoneKey,
-            gatKey: values.gatKey,
-            newMarOwnerName: values.marPropertyName.trim(),
-            newEngOwnerName: values.engPropertyName.trim(),
-            newMarOccupantName: values.marPropertyOccupantName.trim(),
-            newEngOccupantName: values.engPropertyOccupantName.trim(),
-            remark: values.remark.trim(),
-            applicationId: applicationNoFromURL,
-            oldEngOwnerName: propertyOwnerDetailsEnglish,
-            oldMarOwnerName: propertyOwnerDetails,
-            oldMarOccupantName: occupant,
-            oldEngOccupantName: occupantEnglish,
-            documentVOs: uploadMode
-              ? values.documents
-                  .filter((doc) => doc.documentId && doc.documentURLbase64)
-                  .map((doc) => ({
-                    documentId: doc.documentId,
-                    documentName: doc.documentName, // optional: add only if the backend wants it
-                    documentURLbase64: doc.documentURLbase64,
-                  }))
-              : docsForBody.map((doc) => ({
-                  documentId: doc.documentId,
-                  // mst_document_id: doc.documentId,
-                  documentName: doc.documentName,
-                  documentURL: doc.documentURLbase64,
-                })),
-          },
-        ],
-      };
-
-      const response = await submitPropertyInfoChange(body);
-
-      if (response?.responseStatus === "Success") {
-        showToastSuccess(
-          "Thank you for your application. You will be redirected in 5 seconds...",
-        );
-        setTimeout(() => {
-          navigate("/PropertyTransactionsDashBoard");
-        }, 5000);
-      } else {
-        showToastError("Error occurred. Please try again.");
+        propertyTransactionVO: [transaction],
+      });
+      if (!res?.applicationNo) {
+        showToastError("Application submission failed. Please try again.");
+        return;
       }
-    } catch (error) {
-      showToastError(getErrorMsg(error));
+      showToastSuccess(`Thank you for your application. Your application number is ${res.applicationNo}.`);
+      setTimeout(
+        () => navigate(isNavin ? "/ProcessPropertyAssessmentApplication" : "/PropertyTransactionsDashBoard"),
+        5000
+      );
+    } catch (e) {
+      showToastError(getErrorMsg(e));
     } finally {
       setLoading(false);
     }
   };
 
-  const handleReject = async () => {
-    const remark = rejectionRemark.trim();
-    const remarkError = checkText(remark, "Rejection reason", 3);
-    if (remarkError) {
-      setRejectionRemarkError(remarkError);
+  const handlePropertyCodeBlur = async (event) => {
+    if (isNavin) return;
+    const propertyCode = event.target.value.trim();
+    setIsPropertyCodeValid(false);
+    if (!propertyCode || !formik.values.zoneKey || !formik.values.gatKey) {
+      if (propertyCode) showToastError("Please select Zone and Gat before validating the Property Code.");
       return;
     }
-
     try {
       setLoading(true);
-      const values = formik.values;
-      const pendingDetails = await getPropertyUpadateDetails({
-        transactionTypeKey: values.transactionTypeId,
-        applicationId: applicationNoFromURL,
+      const res = await validatePropertyCode({
+        propertyCode,
+        zoneKey: formik.values.zoneKey,
+        gatKey: formik.values.gatKey,
       });
-      const pendingUpdate = pendingDetails?.propertyUpdateVO?.[0] || {};
-      const body = {
-        propertyCode: propertyCodeFromURL,
-        transactionTypeKey: values.transactionTypeId,
-        newMarOwnerName:
-          values.marPropertyName.trim() ||
-          pendingUpdate.newMarOwnerName ||
-          propertyOwnerDetails,
-        newEngOwnerName:
-          values.engPropertyName.trim() ||
-          pendingUpdate.newEngOwnerName ||
-          propertyOwnerDetailsEnglish ||
-          propertyOwnerDetails,
-        newMarOccupantName:
-          values.marPropertyOccupantName.trim() ||
-          pendingUpdate.newMarOccupantName ||
-          occupant,
-        newEngOccupantName:
-          values.engPropertyOccupantName.trim() ||
-          pendingUpdate.newEngOccupantName ||
-          occupantEnglish ||
-          occupant,
-        orderNo: pendingUpdate.orderNo || "",
-        userid: currentUserId,
-        applicationId: applicationNoFromURL,
-        action: "reject",
-        rejectReason: remark,
-      };
-      const response = await savePropertyUpdateDetails(body);
-
-      if (response?.applicationId !== "") {
-        setRejectDialogOpen(false);
-        showToastSuccess(
-          "Application rejected successfully. Redirecting in 5 seconds...",
-        );
-        setTimeout(() => navigate("/PropertyTransactionsDashBoard"), 5000);
-      } else {
-        showToastError("Error occurred. Please try again.");
+      const status = String(res?.status || "");
+      if (status.toLowerCase().includes("zone or gat does not match")) {
+        showToastError(status);
+        formik.setFieldValue("propertyCode", "");
+        return;
       }
-    } catch (error) {
-      showToastError(getErrorMsg(error));
+      setIsPropertyCodeValid(true);
+    } catch (e) {
+      showToastError(getErrorMsg(e));
     } finally {
       setLoading(false);
     }
   };
 
-  // editable text field with inline error
-  const renderEditable = (name) => (
-    <TextField
-      variant="standard"
-      size="small"
-      name={name}
-      required
-      value={formik.values[name]}
-      inputRef={registerRef(name)}
-      onChange={handleTextChange}
-      onBlur={formik.handleBlur}
-      error={Boolean(fieldErrors[name])}
-      helperText={fieldErrors[name] || ""}
-      sx={{ width: "100%" }}
-    />
+  const resetPropertyCode = () => {
+    setIsPropertyCodeValid(false);
+    formik.setFieldValue("propertyCode", "");
+  };
+
+  const handleCancel = () => {
+    setIsPropertyCodeValid(false);
+    formik.resetForm();
+  };
+
+  const field = (label, component, { required = true, size = 6 } = {}) => (
+    <Grid item xs={12} md={size}>
+      <Typography component="div" sx={{ fontSize: 17, fontWeight: 600, color: "#34495e", lineHeight: 1.3 }}>
+        {label}
+        {required && <Box component="span" sx={{ color: "error.main", ml: 0.5 }}>*</Box>}
+      </Typography>
+      <Box sx={{ "& .MuiFormControl-root": { width: "100%", m: 0 }, "& .MuiInputBase-root, & .MuiFormControlLabel-label": { fontSize: 17 } }}>{component}</Box>
+    </Grid>
   );
+
+  const section = (title, children) => (
+    <Box sx={{ border: "1px solid #e1e7ef", borderRadius: 2, mb: 1.25, overflow: "hidden" }}>
+      <Typography sx={{ px: 2, py: 0.5, fontSize: 18, fontWeight: 700, color: "#0d233f", bgcolor: "#f4f7fb", borderBottom: "1px solid #e1e7ef", borderLeft: "4px solid #14406a" }}>
+        {title}
+      </Typography>
+      <Box sx={{ px: 2, py: 1.25 }}>
+        <Grid container columnSpacing={3} rowSpacing={1} alignItems="flex-start">{children}</Grid>
+      </Box>
+    </Box>
+  );
+
+  const applicantSize = requiresPropertyCode ? 6 : 4;
 
   return (
     <DashBoardContainer>
-      {error && (
-        <AlertMsg
-          message={error}
-          severity="error"
-          onClose={() => {
-            setError("");
-          }}
-        />
-      )}
-
+      {error && <AlertMsg message={error} severity="error" onClose={() => setError("")} />}
       <ScrollBottom />
       <ScrollTop />
-
-      {/* Glossy validation alert */}
-      <GlossyAlert
-        open={alertState.open}
-        title="Please complete the form"
-        messages={alertState.messages}
-        buttonText="Got it"
-        onClose={closeAlert}
-      />
-
-      <Dialog
-        open={rejectDialogOpen}
-        onClose={() => setRejectDialogOpen(false)}
-        fullWidth
-        maxWidth="sm"
-      >
-        <DialogTitle>Reason for rejection</DialogTitle>
-        <DialogContent>
-          <Typography sx={{ mb: 2 }}>
-            Enter a clear reason for rejecting this application. At least 3
-            letters or numbers are required.
+      <Paper elevation={0} sx={{ maxWidth: 1100, mx: "auto", my: { xs: 0.5, md: 1 }, border: "1px solid #d6dee8", borderRadius: 3, overflow: "hidden" }}>
+        <Box sx={{ background: "linear-gradient(90deg, #0d233f 0%, #14406a 100%)", py: 1, px: 3 }}>
+          <Typography variant="h5" fontWeight={700} align="center" sx={{ color: "#fff" }}>
+            {t("Property Assessment Application", "मालमत्ता कर आकारणी अर्ज")}
           </Typography>
-          <TextField
-            autoFocus
-            fullWidth
-            multiline
-            minRows={3}
-            label="Rejection reason"
-            value={rejectionRemark}
-            onChange={(event) => {
-              setRejectionRemark(event.target.value);
-              if (rejectionRemarkError) setRejectionRemarkError("");
-            }}
-            error={Boolean(rejectionRemarkError)}
-            helperText={rejectionRemarkError}
-          />
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setRejectDialogOpen(false)}>Cancel</Button>
-          <Button variant="contained" color="error" onClick={handleReject}>
-            Confirm rejection
-          </Button>
-        </DialogActions>
-      </Dialog>
+        </Box>
 
-      <Box sx={{ p: 2 }}>
-        <FormikProvider value={formik}>
-          {/* Header band */}
-          <Box
-            sx={{
-              px: 3,
-              py: 2.5,
-              mb: 3,
-              borderRadius: 3,
-              background: `linear-gradient(90deg, ${NAVY} 0%, ${NAVY_LIGHT} 100%)`,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 2,
-            }}
-          >
-            <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
-              <Avatar
-                sx={{
-                  width: 48,
-                  height: 48,
-                  bgcolor: "rgba(255,255,255,0.12)",
-                  color: "#5DCAA5",
-                }}
-              >
-                <HomeWorkOutlined />
-              </Avatar>
-              <Box>
-                <Typography
-                  sx={{ color: "#fff", fontWeight: 600, fontSize: 18 }}
-                >
-                  {labels?.NameCorrectionApplicationType?.[lang] ||
-                    "Name Correction Application"}
-                </Typography>
-              </Box>
-            </Box>
+        <Box sx={{ p: { xs: 1, sm: 1.5 } }}>
+          <FormikProvider value={formik}>
+            <Form>
+              {section(t("Application details", "अर्जाचा तपशील"), <>
+                {field(t("Prakar", "प्रकार"),
+                  <SelectInput name="transactionTypeId" options={prakarOptions} variant="standard" onChange={resetPropertyCode} />, { size: 4 })}
+                {field(t("Zone", "झोन"),
+                  <SelectInput name="zoneKey" options={zones} variant="standard" onChange={resetPropertyCode} />, { size: 4 })}
+                {field(t("Gat", "गट क्रमांक"),
+                  <SelectInput name="gatKey" options={gats} variant="standard" onChange={resetPropertyCode} />, { size: 4 })}
+              </>)}
 
-            <Button
-              variant="outlined"
-              startIcon={<ArrowBack />}
-              onClick={() => navigate(-1)}
-              sx={{
-                color: "#fff",
-                borderColor: "rgba(255,255,255,0.5)",
-                textTransform: "none",
-                "&:hover": {
-                  borderColor: "#fff",
-                  bgcolor: "rgba(255,255,255,0.1)",
-                },
-              }}
-            >
-              Back
-            </Button>
-          </Box>
+              {section(t("Applicant details", "अर्जदाराचा तपशील"), <>
+                {requiresPropertyCode && field(t("Property Code", "मालमत्ता कोड"),
+                  <TextInput name="propertyCode" variant="standard" onChange={() => setIsPropertyCodeValid(false)} onBlur={handlePropertyCodeBlur} />)}
+                {field(t("Applicant Name", "अर्जदाराचे नाव"),
+                  <TextInput name="applicantName" variant="standard" />, { size: applicantSize })}
+                {field(t("Mobile Number", "मोबाईल क्रमांक"),
+                  <NumericTextInput name="applicantMobile" required maxLength={10} variant="standard" />, { size: applicantSize })}
+                {field(t("Email", "ई-मेल"),
+                  <TextInput name="applicantEmail" variant="standard" />, { required: false, size: applicantSize })}
+              </>)}
 
-          <Form>
-            {/* ---------- Current details ---------- */}
-            <SectionCard
-              icon={<HomeWorkOutlined fontSize="small" />}
-              title="Current property details"
-            >
-              <Grid container spacing={3}>
-                <FieldRow label={labels.Type[lang]}>
-                  <SelectInput
-                    name="transactionTypeId"
-                    options={transactionsOptions}
-                    disabled
-                  />
-                </FieldRow>
+              {isNavin && section(t("Assessment details", "आकारणीचा तपशील"), <>
+                {field(t("Assessment Type", "आकारणीचा प्रकार"),
+                  <RadioGroup row name="assessmentType" value={formik.values.assessmentType} onChange={formik.handleChange}>
+                    <FormControlLabel value="Individual" control={<Radio size="small" />} label={t("Individual", "वैयक्तिक")} />
+                    <FormControlLabel value="Society" control={<Radio size="small" />} label={t("Society", "सोसायटी")} />
+                  </RadioGroup>, { size: 6 })}
+                {formik.touched.assessmentType && formik.errors.assessmentType && (
+                  <Grid item xs={12} sx={{ color: "error.main", fontSize: 12 }}>{formik.errors.assessmentType}</Grid>
+                )}
+                {isSociety && <>
+                  {field(t("Society Name", "संस्थेचे नाव"), <TextInput name="societyName" variant="standard" />)}
+                  {field(t("Number of Tenements", "सदनिकांची संख्या"), <NumericTextInput name="noOfTenaments" required variant="standard" />)}
+                </>}
+                {field(t("Survey / Gat / Block No.", "सर्वेक्षण / गट / ब्लॉक क्रमांक"), <TextInput name="surveyGatBlockNo" variant="standard" />)}
+                {field(t("Landmark", "जवळची खूण"), <TextInput name="landmark" variant="standard" />)}
+                {field(t("Village", "गाव"), <TextInput name="village" variant="standard" />)}
+                {field(t("Pincode", "पिनकोड"), <NumericTextInput name="pincode" required maxLength={6} variant="standard" />)}
+              </>)}
 
-                <FieldRow label={labels.PropertyNumber[lang]}>
-                  <TextField
-                    fullWidth
-                    variant="standard"
-                    size="small"
-                    name="propertyCode"
-                    disabled
-                    value={propertyCodeFromURL || ""}
-                  />
-                </FieldRow>
-
-                <FieldRow label={labels.Zone[lang]}>
-                  <SelectInput name="zoneKey" options={zoneKeys} />
-                </FieldRow>
-
-                <FieldRow label={labels.Gat[lang]}>
-                  <SelectInput name="gatKey" options={gatKeys} />
-                </FieldRow>
-
-                <FieldRow label={labels.ownerName[lang]}>
-                  <TextField
-                    variant="standard"
-                    size="small"
-                    name="propertyOwnerName"
-                    disabled
-                    value={propertyOwnerDetails}
-                    sx={{ width: "100%" }}
-                  />
-                </FieldRow>
-
-                <FieldRow label={labels.occupantName[lang]}>
-                  <TextField
-                    variant="standard"
-                    size="small"
-                    name="occupantName"
-                    disabled
-                    value={occupant}
-                    sx={{ width: "100%" }}
-                  />
-                </FieldRow>
-
-                <FieldRow label={labels.RemarkForProperty[lang]}>
-                  {renderEditable("remark")}
-                </FieldRow>
-              </Grid>
-            </SectionCard>
-
-            {/* ---------- New details ---------- */}
-            <SectionCard
-              icon={<EditLocationAltOutlined fontSize="small" />}
-              title={labels?.NewDetails?.[lang] || "New details"}
-            >
-              <Grid container spacing={3}>
-                <FieldRow label={labels.PropertyNameMar[lang]}>
-                  {renderEditable("marPropertyName")}
-                </FieldRow>
-
-                <FieldRow label={labels.PropertyNameEng[lang]}>
-                  {renderEditable("engPropertyName")}
-                </FieldRow>
-
-                <FieldRow label={labels.PropertyOccupantNameMar[lang]}>
-                  {renderEditable("marPropertyOccupantName")}
-                </FieldRow>
-
-                <FieldRow label={labels.PropertyOccupantNameEng[lang]}>
-                  {renderEditable("engPropertyOccupantName")}
-                </FieldRow>
-              </Grid>
-            </SectionCard>
-
-            {/* ---------- Documents + submit ---------- */}
-            <SectionCard
-              footer={
+              <Box sx={{ display: "flex", justifyContent: "center" }}>
                 <FormButtons
-                  // !formik.isValid removed so the click always reaches
-                  // handleSubmit and the alert can be shown.
-                  disabled={!formik.dirty}
-                  handleSubmitButtonClick={handleSubmit}
-                  resetForm={() => {
-                    window.location.reload();
-                  }}
-                  submitBtnLabel="Submit"
+                  isValid={false}
+                  handleSubmitButtonClick={formik.submitForm}
+                  resetForm={handleCancel}
+                  submitBtnLabel={t("Submit", "सबमिट करा")}
+                  cancelBtnLabel={t("Cancel", "रद्द करा")}
                   isSubmitIcon={false}
-                  cancelRedirect="/PropertyTransactionsDashBoard"
-                  cancelBtnLabel="Back"
-                  afterCancel={
-                    <Button
-                      type="button"
-                      variant="contained"
-                      size="small"
-                      color="error"
-                      style={{
-                        backgroundColor: "#f00",
-                        backgroundImage: "none",
-                        color: "#fff",
-                      }}
-                      sx={{
-                        backgroundColor: "red",
-                        backgroundImage: "none",
-                        color: "#fff",
-                        "&:hover": {
-                          backgroundColor: "#cc0000",
-                          backgroundImage: "none",
-                        },
-                      }}
-                      onClick={() => {
-                        setRejectionRemark("");
-                        setRejectionRemarkError("");
-                        setRejectDialogOpen(true);
-                      }}
-                      disabled={!applicationNoFromURL}
-                    >
-                      Reject
-                    </Button>
-                  }
+                  compact
+                  cancelRedirect="/ProcessPropertyAssessmentApplication"
                 />
-              }
-            >
-              {uploadMode ? (
-                <Grid container spacing={3}>
-                  <Grid container item spacing={3} xs={12}>
-                    <PropertyDocumentsForm />
-                  </Grid>
-                </Grid>
-              ) : (
-                <Table
-                  sx={{
-                    width: "100%",
-                    border: "1px solid #D5DCE6",
-                    borderRadius: 1,
-                  }}
-                  size="small"
-                >
-                  <TableHead>
-                    <TableRow sx={{ bgcolor: "#EEF2F7" }}>
-                      <TableCell
-                        sx={{
-                          fontWeight: 600,
-                          width: "10%",
-                          color: NAVY,
-                          borderRight: "1px solid #D5DCE6",
-                        }}
-                      >
-                        Sr.
-                      </TableCell>
-                      <TableCell
-                        sx={{
-                          fontWeight: 600,
-                          width: "60%",
-                          color: NAVY,
-                          borderRight: "1px solid #D5DCE6",
-                        }}
-                      >
-                        {labels.docs[lang]}
-                      </TableCell>
-                      <TableCell
-                        sx={{ fontWeight: 600, width: "30%", color: NAVY }}
-                        align="center"
-                      >
-                        View
-                      </TableCell>
-                    </TableRow>
-                  </TableHead>
-
-                  <TableBody>
-                    {documents.map((doc, index) => (
-                      <TableRow key={index}>
-                        <TableCell>{index + 1}</TableCell>
-                        <TableCell>{doc.documentName}</TableCell>
-                        <TableCell align="center">
-                          <VisibilityIcon
-                            fontSize="small"
-                            onClick={() =>
-                              handleDownload(
-                                doc.documentName,
-                                doc.documentURLbase64,
-                              )
-                            }
-                            style={{
-                              color: MINT,
-                              cursor: "pointer",
-                            }}
-                          />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-
-              {fieldErrors.documents && (
-                <Typography
-                  color="error"
-                  variant="body2"
-                  align="center"
-                  sx={{ mt: 2 }}
-                >
-                  {fieldErrors.documents}
-                </Typography>
-              )}
-            </SectionCard>
-          </Form>
-        </FormikProvider>
-      </Box>
+              </Box>
+            </Form>
+          </FormikProvider>
+        </Box>
+      </Paper>
     </DashBoardContainer>
   );
 };
-export default PropertyTranApplication;
+
+export default PropertyAssessmentApplication;

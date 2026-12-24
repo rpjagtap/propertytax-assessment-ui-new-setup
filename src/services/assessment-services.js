@@ -265,8 +265,9 @@ export const getWing = async () => {
   return response.data;
 };
 
-export const getAllProTransactions = async () => {
-  const response = await apiClient.get(`/master/get-all-property-transactions`);
+export const getAllProTransactions = async (serviceName) => {
+  const query = serviceName ? `?serviceName=${encodeURIComponent(serviceName)}` : "";
+  const response = await apiClient.get(`/master/get-all-property-transactions${query}`);
   return response.data;
 };
 
@@ -634,6 +635,14 @@ export const getTransactionDashboardZo = async (body) => {
   );
   return response.data;
 };
+
+export const getPendingTransactionAssessment = async (body) => {
+  const response = await apiClient.post(
+    `/property-transactions/get-pending-transaction-assessment`,
+    body,
+  );
+  return response.data;
+};
 export const submitPropertyInfoChange = async (body) => {
   const response = await apiClient.post(
     `/property-transactions/submit-update-property`,
@@ -757,6 +766,14 @@ export const approved_property_type = async (propertyKey, isChecked) => {
 export const viewPendingApplications = async (body) => {
   const response = await apiClient.post(
     `/property-transactions/get-pending-applications`,
+    body,
+  );
+  return response.data;
+};
+
+export const getPendingTransactionAssessmentDetails = async (body) => {
+  const response = await apiClient.post(
+    `/property-transactions/get-pending-transaction-assessment-details`,
     body,
   );
   return response.data;

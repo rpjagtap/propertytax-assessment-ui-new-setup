@@ -24,7 +24,7 @@ import DescriptionOutlined from "@mui/icons-material/DescriptionOutlined";
 import VisibilityOutlined from "@mui/icons-material/VisibilityOutlined";
 import SelectInput from "../form-fields/select-input";
 import useApiState from "../common/useApiState";
-import { showToastError } from "../common/toastHelper";
+import { showToastError, showToastSuccess } from "../common/toastHelper";
 import { getErrorMsg } from "../../utils/helpers";
 import { labels } from "../../lang/labels";
 import {
@@ -182,6 +182,7 @@ const PropertyDocumentsForm = ({ showHeader = true }) => {
         formik.setFieldValue(`documents[${index}].isReuploaded`, true);
       }
       setFileNames((prev) => ({ ...prev, [index]: file.name }));
+      showToastSuccess("Document attached successfully. Submit the application to upload it.");
     };
     reader.readAsDataURL(file);
   };

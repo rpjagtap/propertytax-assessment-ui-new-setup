@@ -39,8 +39,8 @@ export const transferApplicationSchema = yup.object({
   //"applicantMiddleName": yup.string("").required("Required *"),
   //"applicantLastName": yup.string("").required("Required *"),
   "applicantMobile": yup.string("").required("Required *")
-  .matches(/^\d+$/, "Only numbers are allowed")
-  .length(10, "Mobile number must be 10 digits")
+    .matches(/^\d+$/, "Only numbers are allowed")
+    .length(10, "Mobile number must be 10 digits")
 });
 
 export const propertyTransactionDashboardSchema = yup.object({
@@ -135,7 +135,7 @@ export const useTypeApplicationSchema = yup.object({
 
 export const addressChangeApplicationSchema = yup.object({
   "transactionTypeKey": yup.string(""),
-  "zoneName": yup.string(""), 
+  "zoneName": yup.string(""),
   "gatName": yup.string(""),
   "propertyCode": yup.string(""),
   "marPropertyAddress": yup.string("").required("Required *"),
@@ -147,21 +147,21 @@ export const addressChangeApplicationSchema = yup.object({
   "newOccupantAddressMar": yup.string("").required("Required *"),
   "newOccupantAddressEng": yup.string("").required("Required *"),
 
-});  
+});
 
 export const mobileEmailChangeApplicationSchema = yup.object({
   "transactionTypeId": yup.string(""),
-  "zoneName": yup.string(""), 
+  "zoneName": yup.string(""),
   "gatName": yup.string(""),
   "propertyCode": yup.string(""),
   "orderNo": yup.string("").required("Required *"),
   "remark": yup.string("").required("Required *"),
-   "newOwnerMobile": yup.string("").required("Required *"),
+  "newOwnerMobile": yup.string("").required("Required *"),
   "newOwnerEmail": yup.string("").required("Required *"),
   "newOccupantMobile": yup.string("").required("Required *"),
-  "newOccupantEmail": yup.string("").required("Required *"),  
+  "newOccupantEmail": yup.string("").required("Required *"),
 
-}); 
+});
 
 export const namChangeApplicationZoSchema = yup.object({
   "remarks": yup.string("").required("Required *"),
@@ -171,7 +171,57 @@ export const srDashboardForZoSchema = yup.object({
   "remarks": yup.string("").required("Required *"),
 });
 
-export const sthapatyavadhivPropertyDataSchema = yup.object({  
+export const sthapatyavadhivPropertyDataSchema = yup.object({
   "zoneKey": yup.string("").required("Required *"),
   "gatKey": yup.string("").required("Required *"),
+});
+
+
+export const propertyAssessmentApplicationSchema = yup.object({
+  "transactionTypeId": yup.string("").required("Required *"),
+  "zoneKey": yup.string("").required("Required *"),
+  "gatKey": yup.string("").required("Required *"),
+  "applicantName": yup.string("").trim().required("Required *"),
+  "applicantMobile": yup.string("").required("Required *")
+    .matches(/^\d{10}$/, "Mobile number must be 10 digits"),
+  "applicantEmail": yup.string("").email("Enter a valid email address"),
+
+  // Required for all types except new assessment (1)
+  "propertyCode": yup.string("").when("transactionTypeId", {
+    is: (id) => Boolean(id) && String(id) !== "1",
+    then: (schema) => schema.trim().required("Required *"),
+  }),
+
+  // Required only for new assessment (1)
+  "assessmentType": yup.string("").when("transactionTypeId", {
+    is: (id) => String(id) === "1",
+    then: (schema) => schema.required("Required *"),
+  }),
+  "surveyGatBlockNo": yup.string("").when("transactionTypeId", {
+    is: (id) => String(id) === "1",
+    then: (schema) => schema.trim().required("Required *"),
+  }),
+  "landmark": yup.string("").when("transactionTypeId", {
+    is: (id) => String(id) === "1",
+    then: (schema) => schema.trim().required("Required *"),
+  }),
+  "village": yup.string("").when("transactionTypeId", {
+    is: (id) => String(id) === "1",
+    then: (schema) => schema.trim().required("Required *"),
+  }),
+  "pincode": yup.string("").when("transactionTypeId", {
+    is: (id) => String(id) === "1",
+    then: (schema) => schema.required("Required *").matches(/^\d{6}$/, "Pincode must be 6 digits"),
+  }),
+
+  // Required only for new assessment (1) with Society
+  "societyName": yup.string("").when(["transactionTypeId", "assessmentType"], {
+    is: (id, type) => String(id) === "1" && type === "Society",
+    then: (schema) => schema.trim().required("Required *"),
+  }),
+  "noOfTenaments": yup.string("").when(["transactionTypeId", "assessmentType"], {
+    is: (id, type) => String(id) === "1" && type === "Society",
+    then: (schema) => schema.required("Required *")
+      .test("positive", "Enter at least 1 tenement", (value) => Number(value) >= 1),
+  }),
 });

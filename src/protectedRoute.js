@@ -41,6 +41,7 @@ const ProtectedRoute = ({ routeName, element: Component, ...rest }) => {
     routeName === "PropertyTransfer" ||
     routeName === "submitApplication" ||
     routeName === "PropertyTransactions" ||
+    routeName === "propertyAssessmentApplication" ||
     routeName === "PropertyInfoChange" ||
     routeName === "property-transfer-result" ||
     routeName === "assessment-document" ||
@@ -80,6 +81,7 @@ const ProtectedRoute = ({ routeName, element: Component, ...rest }) => {
   routeName === "CitizenConcessionApplication" ||
     routeName === "propertyTransactionApplicationSR3" ||
     routeName === "GenerateSR3"
+    || routeName === "citizenServices"
   ) {
     return <Component {...rest} />;
   }

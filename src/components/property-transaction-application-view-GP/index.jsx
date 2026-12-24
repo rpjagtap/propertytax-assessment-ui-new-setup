@@ -25,6 +25,11 @@ import {
   Avatar,
   Divider,
   TableContainer,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  Checkbox,
 } from "@mui/material";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import VisibilityIcon from "@mui/icons-material/Visibility";
@@ -44,7 +49,7 @@ import FormTitle from "../form-fields/form-title";
 import { labels } from "../../lang/labels";
 import useApiState from "../common/useApiState";
 import {
-  viewPendingApplications,
+  getPendingTransactionAssessmentDetails,
   revertApplication,
   ViewProTransactionDoc,
 } from "../../services/assessment-services";
@@ -86,6 +91,14 @@ const InfoRow = ({ label, value }) => (
     </Box>
   </Grid>
 );
+
+const getDetailEntries = (record = {}, omittedKeys = []) =>
+  Object.entries(record)
+    .filter(([key, value]) => !omittedKeys.includes(key) && value !== null && value !== undefined && String(value).trim() !== "")
+    .map(([key, value]) => [
+      key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/^./, (letter) => letter.toUpperCase()),
+      typeof value === "boolean" ? (value ? "Yes" : "No") : value,
+    ]);
 
 const SectionCard = ({ icon, title, subtitle, children, footer }) => (
   <Card elevation={3} sx={{ borderRadius: 3, mb: 3, overflow: "hidden" }}>
@@ -131,6 +144,8 @@ const PropertyTransactionApplicationViewGP = () => {
   const lang = useSelector((state) => state.userDetails.lang);
   const { setLoading, error, setError } = useApiState();
   const [responseData, setResponseData] = useState({});
+  const [selectedPropertyIds, setSelectedPropertyIds] = useState(new Set());
+  const [detailDialog, setDetailDialog] = useState({ open: false, title: "", section: "", property: null });
   const [searchParams] = useSearchParams();
   const transactionTypeIdFromURL = searchParams.get("transactionTypeId");
   const propertyCodeFromURL = searchParams.get("propertyCode");
@@ -172,14 +187,15 @@ const PropertyTransactionApplicationViewGP = () => {
       try {
         setLoading(true);
         const payload = {
-          transactionTypeKey: transactionTypeIdFromURL,
+          transactionTypeKey: Number(transactionTypeIdFromURL) || 1,
           applicationId: applicationNoFromURL,
         };
 
-        const response = await viewPendingApplications(payload);
+        const response = await getPendingTransactionAssessmentDetails(payload);
 
         if (response) {
           setResponseData(response);
+          setSelectedPropertyIds(new Set());
         }
       } catch (error) {
         showToastError(getErrorMsg(error));
@@ -191,19 +207,49 @@ const PropertyTransactionApplicationViewGP = () => {
   }, [applicationNoFromURL, transactionTypeIdFromURL, setLoading]);
 
   // Safe access to response data
-  const vo = responseData?.propertyTransactionVO?.[0] || {};
-  const oldUseTypeDtls =
-    responseData?.propertyTransactionVO?.[0]?.propertyTransactionDetailsVO ||
-    [];
-  const documents = vo.documentVOs || [];
-  const currentUserProfileId = useSelector(
-    (state) => state.userDetails.userInfo.userId,
+  const propertyTransactions = responseData?.propertyTransactionVO || [];
+  const getSelectionKey = (property, index) =>
+    String(property.propertyTransactionId ?? `${property.applicationId || "application"}-${index}`);
+  const allPropertiesSelected =
+    propertyTransactions.length > 0 &&
+    propertyTransactions.every((property, index) =>
+      selectedPropertyIds.has(getSelectionKey(property, index)),
+    );
+  const somePropertiesSelected = propertyTransactions.some((property, index) =>
+    selectedPropertyIds.has(getSelectionKey(property, index)),
   );
-  const ownerInfo = responseData?.propertyTransactionVO?.[0]?.ownerVO || {};
-  const occupantInfo =
-    responseData?.propertyTransactionVO?.[0]?.occupantVO || {};
-  const propertyAddressInfo =
-    responseData?.propertyTransactionVO?.[0]?.addressVO || {};
+
+  const handleSelectAllProperties = (event) => {
+    if (event.target.checked) {
+      setSelectedPropertyIds(
+        new Set(propertyTransactions.map((property, index) => getSelectionKey(property, index))),
+      );
+      return;
+    }
+    setSelectedPropertyIds(new Set());
+  };
+
+  const handleSelectProperty = (property, index) => (event) => {
+    const selectionKey = getSelectionKey(property, index);
+    setSelectedPropertyIds((current) => {
+      const updated = new Set(current);
+      if (event.target.checked) updated.add(selectionKey);
+      else updated.delete(selectionKey);
+      return updated;
+    });
+  };
+
+  const vo = propertyTransactions[0] || {};
+  const detailProperty = detailDialog.property || {};
+  const detailFields = detailDialog.section === "transaction"
+    ? getDetailEntries(detailProperty, ["ownerVO", "occupantVO", "addressVO", "documentVOs", "propertyTransactionDetailsVO"])
+    : detailDialog.section === "owner"
+      ? getDetailEntries(detailProperty.ownerVO)
+      : detailDialog.section === "occupant"
+        ? getDetailEntries(detailProperty.occupantVO)
+        : detailDialog.section === "address"
+          ? getDetailEntries(detailProperty.addressVO)
+          : [];
 
   // Navigate to the SrRegister wizard in edit mode, carrying the identifiers it needs
   // to re-fetch and prefill this same application.
@@ -218,6 +264,14 @@ const PropertyTransactionApplicationViewGP = () => {
     navigate(`${SR_REGISTER_ROUTE}?${queryParams}`);
   };
 
+  const openDetailDialog = (property, section, title) => {
+    setDetailDialog({ open: true, property, section, title });
+  };
+
+  const closeDetailDialog = () => {
+    setDetailDialog({ open: false, property: null, section: "", title: "" });
+  };
+
   // Submit handler
   const handleSubmit = async (actionType) => {
     const values = formik.values;
@@ -227,34 +281,33 @@ const PropertyTransactionApplicationViewGP = () => {
     const combinedRemark = `${selectedRemarkTypeLabel} - ${values.remarks}`;
     const body = {
       //requestId: generateUUID(),
-      propertyTransactionVO: [
-        {
+      propertyTransactionVO: propertyTransactions.map((property, index) => ({
           // PropertyInfoForm
-          propertyTransactionId: vo.propertyTransactionId || "",
-          transactionType: values.oldPropertyKey,
-          propertyCode: vo.propertyCode,
-          propertyName: vo.propertyName || "",
-          propertyOccupantName: vo.propertyOccupantName || "",
-          propertyAddress: vo.propertyAddress || "",
-          propertyMobileNo: vo.propertyMobileNo,
-          zoneKey: vo.zoneKey,
-          gatKey: vo.gatKey,
-          zoneName: vo.zoneName || "",
-          gatName: vo.gatName || "",
-          totalArea: vo.totalArea || 0,
-          totalRateableValue: vo.totalRateableValue || 0,
-          sr1Date: vo.sr1Date,
-          applicationId: vo.applicationId,
-          applicationDate: vo.applicationDate,
-          transactionTypeKey: vo.transactionTypeKey,
+          propertyTransactionId: property.propertyTransactionId || "",
+          transactionType: property.transactionType,
+          propertyCode: property.propertyCode,
+          propertyName: property.propertyName || "",
+          propertyOccupantName: property.propertyOccupantName || "",
+          propertyAddress: property.propertyAddress || "",
+          propertyMobileNo: property.propertyMobileNo,
+          zoneKey: property.zoneKey,
+          gatKey: property.gatKey,
+          zoneName: property.zoneName || "",
+          gatName: property.gatName || "",
+          totalArea: property.totalArea || 0,
+          totalRateableValue: property.totalRateableValue || 0,
+          sr1Date: property.sr1Date,
+          applicationId: property.applicationId,
+          applicationDate: property.applicationDate,
+          transactionTypeKey: property.transactionTypeKey,
           //hearingDate: values.hearingDate,
 
-          documentVOs: vo.documentVOs.map((doc) => ({
+          documentVOs: (property.documentVOs || []).map((doc) => ({
             documentURLbase64: doc.documentURLbase64,
             documentName: doc.documentName,
           })),
           // AssessmentTable
-          propertyTransactionDetailsVO: vo.propertyTransactionDetailsVO.map(
+          propertyTransactionDetailsVO: (property.propertyTransactionDetailsVO || []).map(
             (row) => ({
               useType: row.useType,
               subUseType: row.subUseType,
@@ -275,8 +328,10 @@ const PropertyTransactionApplicationViewGP = () => {
             remark: combinedRemark,
             revertAction: actionType,
           },
-        },
-      ],
+          isSelect: selectedPropertyIds.has(getSelectionKey(property, index))
+            ? "true"
+            : "false",
+        })),
     };
 
     const sessionData = sessionStorage.getItem("sessionData");
@@ -287,16 +342,58 @@ const PropertyTransactionApplicationViewGP = () => {
       setLoading(true);
       const response = await revertApplication(body);
       if (response?.applicationId !== "") {
-        showToastSuccess("Record saved successfully. Redirecting in 5 Sec");
         if (profileId === "8") {          // 8 is ZO
+          showToastSuccess("Record saved successfully. Redirecting in 5 Sec");
           setTimeout(() => navigate("/PropertyTransactionsDashBoardZO"), 5000);
-        } else if (profileId === 11 && actionType === "accept") { // 11 is GP
-          setTimeout(() => navigate("/PropertyAssessmentDashboardGP"), 5000); // Send to sr2
-        } else if (profileId === 11 && actionType === "reject") {
-          setTimeout(() => navigate("/PropertyAssessmentDashboardGP"), 5000);
+        } else if (Number(profileId) === 11) { // GP
+          const remainingAfterSubmit = (rows) =>
+            rows.filter((property, index) =>
+              !selectedPropertyIds.has(getSelectionKey(property, index)),
+            );
+
+          try {
+            const refreshedResponse = await getPendingTransactionAssessmentDetails({
+              transactionTypeKey: Number(transactionTypeIdFromURL) || 1,
+              applicationId: applicationNoFromURL,
+            });
+            const refreshedTransactions = Array.isArray(refreshedResponse?.propertyTransactionVO)
+              ? refreshedResponse.propertyTransactionVO
+              : [];
+            // The details endpoint may return a stale copy briefly. Remove the
+            // rows just submitted even when they still appear in its response.
+            const remainingTransactions = remainingAfterSubmit(refreshedTransactions);
+
+            if (remainingTransactions.length === 0) {
+              showToastSuccess("All selected records are processed. Returning to the application list.");
+              setTimeout(() => navigate("/PropertyAssessmentDashboardGP"), 1500);
+            } else {
+              setResponseData({
+                ...refreshedResponse,
+                propertyTransactionVO: remainingTransactions,
+              });
+              setSelectedPropertyIds(new Set());
+              showToastSuccess("Selected records saved. Remaining records are shown below.");
+            }
+          } catch (refreshError) {
+            const remainingTransactions = remainingAfterSubmit(propertyTransactions);
+            if (remainingTransactions.length === 0) {
+              showToastSuccess("All selected records are processed. Returning to the application list.");
+              setTimeout(() => navigate("/PropertyAssessmentDashboardGP"), 1500);
+            } else {
+              setResponseData((current) => ({
+                ...current,
+                propertyTransactionVO: remainingTransactions,
+              }));
+              setSelectedPropertyIds(new Set());
+              showToastSuccess("Selected records saved. Remaining records are shown below.");
+              showToastError(`Could not refresh remaining records from the server. ${getErrorMsg(refreshError)}`);
+            }
+          }
         } else if (profileId === 14 && actionType === "reject") { // 14 is PA
+          showToastSuccess("Record saved successfully. Redirecting in 5 Sec");
           setTimeout(() => navigate("/2"), 5000); // Send to Hearing -> S3
         } else if (profileId === 14 && actionType === "accept") {
+          showToastSuccess("Record saved successfully. Redirecting in 5 Sec");
           setTimeout(() => navigate("/1"), 5000); // Send to sr2
         }
       } else {
@@ -337,6 +434,7 @@ const PropertyTransactionApplicationViewGP = () => {
   // Determine whether Accept/Reject should be enabled
   const isActionDisabled =
     //!formik.values.remarkType?.trim() ||
+    selectedPropertyIds.size === 0 ||
     !formik.values.remarks?.trim() ||
     (formik.values.remarkType === "citizen_objection" &&
       !formik.values.hearingDate);
@@ -419,279 +517,93 @@ const PropertyTransactionApplicationViewGP = () => {
           </Button>
         </Box> */}
 
-        {/* ---------- Property details ---------- */}
-        <SectionCard
-          icon={<HomeWorkOutlined fontSize="small" />}
-          title={labels.NewPropertyRegistration[lang]}
-        >
-          <Grid container spacing={3}>
-            <InfoRow
-              label={labels.TransactionType[lang]}
-              value={vo.transactionType}
-            />
-            <InfoRow label={labels.PropertyNumber[lang]} value="-" />
-            <InfoRow label={labels.Zone[lang]} value={vo.zoneName} />
-            <InfoRow label={labels.Gat[lang]} value={vo.gatName} />
-            <InfoRow label={labels.SRDate[lang]} value={vo.sr1Date} />
-            <InfoRow
-              label={labels.PropertyDescription[lang]}
-              value={vo.description}
-            />
-            <InfoRow label={labels.FYear[lang]} value={vo.assessmentFinYear} />
-            <InfoRow
-              label={labels.SpecialOwnership[lang]}
-              value={vo.specialOwnership}
-            />
-            <InfoRow
-              label={labels.WaterConnectionNumber[lang]}
-              value={vo.waterConnNo}
-            />
-            <InfoRow
-              label={labels.DrainageNumber[lang]}
-              value={vo.drainageNo}
-            />
-          </Grid>
-        </SectionCard>
-
-        {/* ---------- Owner details ---------- */}
-        <SectionCard
-          icon={<PersonOutline fontSize="small" />}
-          title={labels.ownerDetails[lang]}
-        >
-          <Grid container spacing={3}>
-            <InfoRow
-              label={labels.NameMarathi[lang]}
-              value={ownerInfo.marOwnerName}
-            />
-            <InfoRow
-              label={labels.NameEnglish[lang]}
-              value={ownerInfo.engOwnerName}
-            />
-            <InfoRow
-              label={labels.MobileNo[lang]}
-              value={ownerInfo.ownerMobile}
-            />
-            <InfoRow
-              label={labels.emailId[lang]}
-              value={ownerInfo.ownerEmail}
-            />
-            <InfoRow
-              label={labels.AadhaarNo[lang]}
-              value={ownerInfo.ownerAdharNo}
-            />
-          </Grid>
-        </SectionCard>
-
-        {/* ---------- Occupant details ---------- */}
-        <SectionCard
-          icon={<BadgeOutlined fontSize="small" />}
-          title={labels.OccupantDetails[lang]}
-        >
-          <Grid container spacing={3}>
-            <InfoRow
-              label={labels.NameMarathi[lang]}
-              value={occupantInfo.marOccupantName}
-            />
-            <InfoRow
-              label={labels.NameEnglish[lang]}
-              value={occupantInfo.engOccupantName}
-            />
-            <InfoRow
-              label={labels.OccupantMobileNo[lang]}
-              value={occupantInfo.occupantMobile}
-            />
-            <InfoRow
-              label={labels.OccupantEmailId[lang]}
-              value={occupantInfo.occupantEmail}
-            />
-            <InfoRow
-              label={labels.OccupantAadhaarNo[lang]}
-              value={occupantInfo.occupantAdharNo}
-            />
-          </Grid>
-        </SectionCard>
-
-        {/* ---------- Property address ---------- */}
-        <SectionCard
-          icon={<LocationOnOutlined fontSize="small" />}
-          title={labels.PropertyAddressDetails[lang]}
-        >
-          <Grid container spacing={3}>
-            <InfoRow
-              label={labels.FlatNo[lang]}
-              value={propertyAddressInfo.flatNo}
-            />
-            <InfoRow
-              label={labels.blockNoGatNoSecNo[lang]}
-              value={propertyAddressInfo.blockNo}
-            />
-            <InfoRow
-              label={labels.Floor[lang]}
-              value={propertyAddressInfo.floorMarathi}
-            />
-            <InfoRow
-              label={labels.FloorEnglish[lang]}
-              value={propertyAddressInfo.floor}
-            />
-            <InfoRow
-              label={labels.buildingNo[lang]}
-              value={propertyAddressInfo.buildingNo}
-            />
-            <Grid item xs={12} md={6} />
-            <InfoRow
-              label={labels.WingTower[lang]}
-              value={propertyAddressInfo.wingNameMarathi}
-            />
-            <InfoRow
-              label={labels.WingTowerEnglish[lang]}
-              value={propertyAddressInfo.wingName}
-            />
-            <InfoRow
-              label={labels.SocityName[lang]}
-              value={propertyAddressInfo.societyNameMarathi}
-            />
-            <InfoRow
-              label={labels.SocityNameEnglish[lang]}
-              value={propertyAddressInfo.societyName}
-            />
-            <InfoRow
-              label={labels.Landmark[lang]}
-              value={propertyAddressInfo.landmarkMarathi}
-            />
-            <InfoRow
-              label={labels.LandmarkEnglish[lang]}
-              value={propertyAddressInfo.landmark}
-            />
-            {/* Tower name rows (disabled, as in the original)
-            <InfoRow label={labels.TowerName[lang]} value={propertyAddressInfo.towerNameMarathi} />
-            <InfoRow label={labels.TowerNameEnglish[lang]} value={propertyAddressInfo.towerName} />
-            */}
-            <InfoRow
-              label={labels.Village[lang]}
-              value={propertyAddressInfo.villageMarathi}
-            />
-            <InfoRow
-              label={labels.VillageEnglish[lang]}
-              value={propertyAddressInfo.village}
-            />
-            <InfoRow
-              label={labels.PinCode[lang]}
-              value={propertyAddressInfo.pinCode}
-            />
-            <Grid item xs={12} md={6} />
-            <InfoRow
-              label={labels.propertyAddress[lang]}
-              value={propertyAddressInfo.marPropertyAddress}
-            />
-            <InfoRow
-              label={labels.propertyAddressEnglish[lang]}
-              value={propertyAddressInfo.engPropertyAddress}
-            />
-          </Grid>
-        </SectionCard>
-
-        {/* ---------- Documents ---------- */}
-        <SectionCard
-          icon={<DescriptionOutlined fontSize="small" />}
-          title={labels.DocumentDetails[lang]}
-        >
-          <Table
-            sx={{ width: "100%", border: `1px solid ${BORDER}`, borderRadius: 1 }}
-            size="small"
-          >
-            <TableHead>
-              <TableRow sx={{ bgcolor: "#EEF2F7" }}>
-                <TableCell sx={{ ...headCellSx, width: "10%" }}>Sr.</TableCell>
-                <TableCell sx={{ ...headCellSx, width: "60%" }}>
-                  {labels.docs[lang]}
-                </TableCell>
-                <TableCell
-                  sx={{ fontWeight: 600, width: "30%", color: NAVY }}
-                  align="center"
-                >
-                  View
-                </TableCell>
-              </TableRow>
-            </TableHead>
-
-            <TableBody>
-              {documents.map((doc, index) => (
-                <TableRow key={index}>
-                  <TableCell>{index + 1}</TableCell>
-                  <TableCell>{doc.documentName}</TableCell>
-                  <TableCell align="center">
-                    <VisibilityIcon
-                      fontSize="small"
-                      onClick={() =>
-                        handleDownload(doc.documentName, doc.documentURLbase64)
-                      }
-                      style={{ color: MINT, cursor: "pointer" }}
-                    />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </SectionCard>
-
-        {/* ---------- Property assessment ---------- */}
+        {/* Each row represents one tenement/property under this application. */}
         <SectionCard
           icon={<ApartmentOutlined fontSize="small" />}
-          title={labels?.PropertyAssessment?.[lang] || "Property Assessment"}
+          title={`Tenements under application ${applicationNoFromURL || vo.applicationId || ""}`}
         >
-          <TableContainer sx={{ width: "100%", overflowX: "auto" }}>
-            <Table
-              size="small"
-              sx={{
-                tableLayout: "fixed",
-                width: "100%",
-                minWidth: 900,
-                border: `1px solid ${BORDER}`,
-                "& th, & td": {
-                  textAlign: "center",
-                  verticalAlign: "middle",
-                },
-                "& th": {
-                  fontWeight: 600,
-                  color: NAVY,
-                  borderRight: `1px solid ${BORDER}`,
-                },
-              }}
-            >
+          <TableContainer component={Paper} variant="outlined">
+            <Table size="small">
               <TableHead>
-                <TableRow sx={{ bgcolor: "#EEF2F7" }}>
-                  <TableCell>{labels.useType[lang]}</TableCell>
-                  <TableCell>{labels.secUseType[lang]}</TableCell>
-                  <TableCell>{labels.constructionType[lang]}</TableCell>
-                  <TableCell>{labels.Occupancy[lang]}</TableCell>
-                  <TableCell>{labels.SpecialResidents[lang]}</TableCell>
-                  <TableCell>{labels.aakarniDate[lang]}</TableCell>
-                  <TableCell>{labels.areaInMeter[lang]}</TableCell>
-                  <TableCell>{labels.taxAmount[lang]}</TableCell>
-                  <TableCell>{labels.Toilet[lang]}</TableCell>
-                  <TableCell>{labels.Illegal[lang]}</TableCell>
+                <TableRow sx={{ bgcolor: "#F2F6FA" }}>
+                  <TableCell align="center">Tenement</TableCell>
+                  <TableCell>Transaction Type</TableCell>
+                  <TableCell>Owner Details</TableCell>
+                  <TableCell>Occupant Details</TableCell>
+                  <TableCell>Address</TableCell>
+                  <TableCell align="center">Assessment</TableCell>
+                  <TableCell align="center">Documents</TableCell>
+                  <TableCell align="center">
+                    <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 0.5 }}>
+                      <Checkbox
+                        size="small"
+                        checked={allPropertiesSelected}
+                        indeterminate={somePropertiesSelected && !allPropertiesSelected}
+                        onChange={handleSelectAllProperties}
+                        inputProps={{ "aria-label": "Select all applications" }}
+                      />
+                      <Typography variant="body2">Select App</Typography>
+                    </Box>
+                  </TableCell>
                 </TableRow>
               </TableHead>
-
               <TableBody>
-                {oldUseTypeDtls.map((row) => (
-                  <TableRow key={row.propertyTransactionDetailsId}>
-                    <TableCell>{row.useType}</TableCell>
-                    <TableCell>{row.subUseType}</TableCell>
-                    <TableCell>{row.constructionType}</TableCell>
-                    <TableCell>{row.occuapncy}</TableCell>
-                    <TableCell>{row.specialOccupant}</TableCell>
-                    <TableCell>{row.assessmentDate}</TableCell>
-                    <TableCell>{row.area}</TableCell>
-                    <TableCell>{row.rateableValue}</TableCell>
-                    <TableCell>{row.toilet ? "Yes" : "No"}</TableCell>
-                    <TableCell>{row.permision ? "Yes" : "No"}</TableCell>
+                {propertyTransactions.map((property, index) => (
+                  <TableRow key={property.propertyTransactionId || index} hover>
+                    <TableCell align="center">{index + 1}</TableCell>
+                    <TableCell><Button size="small" onClick={() => openDetailDialog(property, "transaction", "Transaction Type Details")} sx={{ textTransform: "none", justifyContent: "flex-start" }}>{property.transactionType || "View details"}</Button></TableCell>
+                    <TableCell><Button size="small" onClick={() => openDetailDialog(property, "owner", "Owner Details")} sx={{ textTransform: "none" }}>View owner</Button></TableCell>
+                    <TableCell><Button size="small" onClick={() => openDetailDialog(property, "occupant", "Occupant Details")} sx={{ textTransform: "none" }}>View occupant</Button></TableCell>
+                    <TableCell><Button size="small" onClick={() => openDetailDialog(property, "address", "Property Address")} sx={{ textTransform: "none" }}>View address</Button></TableCell>
+                    <TableCell align="center"><Button size="small" onClick={() => openDetailDialog(property, "assessment", "Assessment Details")} sx={{ textTransform: "none" }}>View</Button></TableCell>
+                    <TableCell align="center"><Button size="small" onClick={() => openDetailDialog(property, "documents", "Documents")} sx={{ textTransform: "none" }}>View</Button></TableCell>
+                    <TableCell align="center">
+                      <Checkbox
+                        size="small"
+                        checked={selectedPropertyIds.has(getSelectionKey(property, index))}
+                        onChange={handleSelectProperty(property, index)}
+                        inputProps={{ "aria-label": `Select tenement ${index + 1}` }}
+                      />
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           </TableContainer>
         </SectionCard>
+
+
+
+        <Dialog open={detailDialog.open} onClose={closeDetailDialog} maxWidth="md" fullWidth>
+          <DialogTitle>{detailDialog.title}</DialogTitle>
+          <DialogContent dividers>
+            {["transaction", "owner", "occupant", "address"].includes(detailDialog.section) && (
+              <Grid container spacing={2}>
+                {detailFields.map(([label, value]) => <InfoRow key={label} label={label} value={value} />)}
+              </Grid>
+            )}
+            {detailDialog.section === "assessment" && (
+              detailProperty.propertyTransactionDetailsVO?.length ? (
+                <TableContainer sx={{ overflowX: "auto" }}>
+                  <Table size="small">
+                    <TableHead><TableRow sx={{ bgcolor: "#EEF2F7" }}>{["Use type", "Sub use type", "Construction type", "Occupancy", "Special occupant", "Assessment date", "Area", "Rate", "Rateable value", "Toilet", "Permission"].map((label) => <TableCell key={label}>{label}</TableCell>)}</TableRow></TableHead>
+                    <TableBody>{detailProperty.propertyTransactionDetailsVO.map((row, index) => <TableRow key={row.propertyTransactionDetailsId || index}>
+                      <TableCell>{row.useType || "-"}</TableCell><TableCell>{row.subUseType || "-"}</TableCell><TableCell>{row.constructionType || "-"}</TableCell><TableCell>{row.occuapncy || "-"}</TableCell><TableCell>{row.specialOccupant || "-"}</TableCell><TableCell>{row.assessmentDate || "-"}</TableCell><TableCell>{row.area ?? "-"}</TableCell><TableCell>{row.rate ?? "-"}</TableCell><TableCell>{row.rateableValue ?? "-"}</TableCell><TableCell>{row.toilet ? "Yes" : "No"}</TableCell><TableCell>{row.permision ? "Yes" : "No"}</TableCell>
+                    </TableRow>)}</TableBody>
+                  </Table>
+                </TableContainer>
+              ) : <Typography color="text.secondary">No assessment details found.</Typography>
+            )}
+            {detailDialog.section === "documents" && (
+              detailProperty.documentVOs?.length ? (
+                <Table size="small"><TableHead><TableRow><TableCell>No.</TableCell><TableCell>Document</TableCell><TableCell align="center">Action</TableCell></TableRow></TableHead><TableBody>
+                  {detailProperty.documentVOs.map((document, index) => <TableRow key={document.transactionDocumentId || index}><TableCell>{index + 1}</TableCell><TableCell>{document.documentName || "-"}</TableCell><TableCell align="center"><Button size="small" startIcon={<VisibilityIcon />} onClick={() => handleDownload(document.documentName, document.documentURLbase64)}>View</Button></TableCell></TableRow>)}
+                </TableBody></Table>
+              ) : <Typography color="text.secondary">No documents found.</Typography>
+            )}
+          </DialogContent>
+          <DialogActions><Button onClick={closeDetailDialog}>Close</Button></DialogActions>
+        </Dialog>
 
         {/* ---------- Remark + actions ---------- */}
         <SectionCard
