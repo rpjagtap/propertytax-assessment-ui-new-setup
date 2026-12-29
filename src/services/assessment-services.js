@@ -1,3 +1,4 @@
+import { idID } from "@mui/material/locale";
 import { getUserDetails, setSession } from "../utils/sessionUtils";
 import apiClient from "./axios-client";
 const baseUrl = "/assessment";
@@ -184,6 +185,13 @@ export const profileWisePendingApplication = async () => {
 export const getApplicationFlow = async (assessmentId) => {
   const response = await apiClient.get(
     `/assessment/get-application-flow?assessmentId=${assessmentId}`,
+  );
+  return response.data;
+};
+
+export const getTransferFlow = async (id) => {
+  const response = await apiClient.get(
+    `/property-transfer/get-application-flow?id=${id}`,
   );
   return response.data;
 };

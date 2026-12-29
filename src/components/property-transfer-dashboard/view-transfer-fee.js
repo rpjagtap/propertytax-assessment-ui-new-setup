@@ -398,6 +398,39 @@ const ViewTransferFee = ({
               <Grid item xs={12}>
                 <hr style={{ border: "0.5px solid #ccc", margin: "6px 0" }} />
               </Grid>
+
+              <Grid item xs={6}>
+                <div className="row" style={{ display: "flex" }}>
+                  <span className="label" style={{ fontWeight: "normal" }}>
+                    पावती क्रमांक:
+                  </span>
+                  <span
+                    style={{
+                      fontWeight: "bold",
+                      fontSize: "1rem",
+                      marginLeft: "6px",
+                    }}
+                  >
+                    {applicationData?.receiptNo}
+                  </span>
+                </div>
+              </Grid>
+              <Grid item xs={6}>
+                <div className="row" style={{ display: "flex" }}>
+                  <span className="label" style={{ fontWeight: "normal" }}>
+                    पावती दिनांक :
+                  </span>
+                  <span
+                    style={{
+                      fontWeight: "bold",
+                      fontSize: "1rem",
+                      marginLeft: "6px",
+                    }}
+                  >
+                    {applicationData?.receiptDate}
+                  </span>
+                </div>
+              </Grid>
             </Grid>
           </Box>
 
@@ -405,20 +438,48 @@ const ViewTransferFee = ({
           {feesData.map((feeItem, index) => (
             <Box key={index} mt={4}>
               <TableContainer component={Paper} sx={{ mt: 2 }}>
-                <Grid item xs={6}>
-                  <div className="row" style={{ display: "flex" }}>
-                    <span className="label" style={{ fontWeight: "normal" }}>
-                      दस्तऐवज प्रकार:
-                    </span>
-                    <span
-                      style={{
-                        fontWeight: "bold",
-                        fontSize: "1rem",
-                        marginLeft: "6px",
-                      }}
-                    >
-                      {feeItem?.documentType}
-                    </span>
+                <Grid item xs={12}>
+                  <div
+                    className="row"
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      width: "100%",
+                    }}
+                  >
+                    <div>
+                      <span className="label" style={{ fontWeight: "normal" }}>
+                        दस्तऐवज प्रकार:
+                      </span>
+                      <span
+                        style={{
+                          fontWeight: "bold",
+                          fontSize: "1rem",
+                          marginLeft: "6px",
+                        }}
+                      >
+                        {feeItem?.documentType}
+                      </span>
+                    </div>
+
+                    <div>
+                      <span className="label" style={{ fontWeight: "normal" }}>
+                        नोंदणी दिनांक:
+                      </span>
+                      <span style={{ fontWeight: "bold", marginLeft: "6px" }}>
+                        {feeItem?.nondaniDate || "-"}
+                      </span>
+                    </div>
+
+                    <div>
+                      <span className="label" style={{ fontWeight: "normal" }}>
+                        बाजार मूल्य:
+                      </span>
+                      <span style={{ fontWeight: "bold", marginLeft: "6px" }}>
+                        {feeItem?.bajarMulya || "-"}
+                      </span>
+                    </div>
                   </div>
                 </Grid>
 
