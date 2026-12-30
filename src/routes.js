@@ -73,6 +73,9 @@ import SthapatyaAddProperty from "./components/sthapatya-add-property";
 import GenerateSR3 from "./components/generate-sr-3";
 import ConcessionDashboardZo from "./components/concession-dashboard-zo";
 import PropertyTaxBill from "./components/property-tax-bill";
+// import CitizenServices from "./components/citizen-services";
+import PropertyAssessmentApplication from "./components/Property-Assessment-Application/propertyAssessmentApplication";
+import ProcessPropertyAssessmentApplication from "./components/property-transactions-dashboard/process-property-assessment-application";
 
 const routes = [
   {
@@ -111,6 +114,10 @@ const routes = [
   {
     path: "PropertyTransactions",
     component: PropertyTranApplication,
+  },
+  {
+    path: "propertyAssessmentApplication",
+    component: PropertyAssessmentApplication,
   },
   {
     path: "PropertyTransferDashBoard",
@@ -154,6 +161,10 @@ const routes = [
   {
     path: "PropertyTransactionsDashBoard",
     component: propertyTransactionsDashboard,
+  },
+  {
+    path: "ProcessPropertyAssessmentApplication",
+    component: ProcessPropertyAssessmentApplication,
   },
   {
     path: "PropertyInfoChange",
@@ -366,6 +377,11 @@ const routes = [
     component: PropertyTaxBill,
   },
   // Add other routes here
+  // NEW ROUTE: post-OTP citizen services dashboard
+  // {
+  //   path: "citizenServices",
+  //   component: CitizenServices,
+  // },
 ];
 
 export default routes;

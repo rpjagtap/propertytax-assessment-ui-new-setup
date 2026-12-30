@@ -16,20 +16,22 @@ const FormButtons = ({
   cancelRedirect = "/home",
   cancelBtnLabel,
   afterCancel,
+  compact = false,
 }) => {
   const lang = useSelector((state) => state.userDetails.lang);
 
   const navigate = useNavigate();
   return (
     <Stack
-      spacing={2}
+      spacing={compact ? 1 : 2}
       direction={{ xs: "column", sm: "row" }} // column for mobile, row for larger screens
-      sx={{ width: { xs: "100%", sm: "100%", md: "auto" } }}
+      sx={{ width: { xs: "100%", sm: "100%", md: "auto" }, alignItems: compact ? "center" : undefined }}
       justifyContent={{ sm: "center" }}
     >
       <Button
         variant="contained"
         size="small"
+        sx={compact ? { minWidth: 104, minHeight: 38, px: 1.5, py: 0.5, whiteSpace: "nowrap", lineHeight: 1.2 } : undefined}
         disabled={isValid}
         // endIcon={isSubmitIcon && <Receipt />}
         onClick={handleSubmitButtonClick}
@@ -39,6 +41,7 @@ const FormButtons = ({
       <Button
         variant="contained"
         size="small"
+        sx={compact ? { minWidth: 104, minHeight: 38, px: 1.5, py: 0.5, whiteSpace: "nowrap", lineHeight: 1.2 } : undefined}
         onClick={resetForm}
         color="warning"
         endIcon={<RestartAltIcon />}
@@ -48,6 +51,7 @@ const FormButtons = ({
       <Button
         variant="contained"
         size="small"
+        sx={compact ? { minWidth: 104, minHeight: 38, px: 1.5, py: 0.5, whiteSpace: "nowrap", lineHeight: 1.2 } : undefined}
         onClick={() => navigate(cancelRedirect)}
       >
         {cancelBtnLabel || labels.Cancel[lang]}
@@ -66,6 +70,7 @@ FormButtons.propTypes = {
   cancelRedirect: PropTypes.string, 
   cancelBtnLabel: PropTypes.string,
   afterCancel: PropTypes.node,
+  compact: PropTypes.bool,
 };
 
 export default FormButtons;

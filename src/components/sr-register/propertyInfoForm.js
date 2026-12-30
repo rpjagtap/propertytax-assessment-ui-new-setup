@@ -80,6 +80,7 @@ const PropertyInfoForm = ({ zoneKey, setZoneKey }) => {
 
   const transactionTypeIdFromURL = searchParams.get("transactionTypeId");
   const propertyCodeFromURL = searchParams.get("propertyCode");
+  const serviceNameFromURL = searchParams.get("serviceName");
 
   // =========================================================
   // Initial API calls
@@ -98,7 +99,7 @@ const PropertyInfoForm = ({ zoneKey, setZoneKey }) => {
           financialYearRes,
           specialOwnershipData,
         ] = await Promise.all([
-          getAllProTransactions(),
+          getAllProTransactions(serviceNameFromURL || undefined),
           getZoneByProfile(),
           getFinancialYear(),
           getSpecialOwnership(),

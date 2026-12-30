@@ -27,7 +27,7 @@ import useApiState from "../common/useApiState";
 import AlertMsg from "../common/alert";
 import { srRegisterFullFormSchema } from "../../utils/validation-schema";
 import { getCurrentDate, getErrorMsg } from "../../utils/helpers";
-import { showToastError } from "../common/toastHelper";
+import { showToastError, showToastSuccess } from "../common/toastHelper";
 import {
   submitPropertyTransaction,
   viewPendingApplications,
@@ -40,6 +40,7 @@ import PropertyAddressForm from "./porpertyAddressForm";
 import PropertyDocumentsForm from "./propertyDocumentsForm";
 import AssessmentTable from "./assessmentTable";
 import { labels } from "../../lang/labels";
+import { saveAssessmentTenementProgress } from "../../utils/assessment-tenement-progress";
 
 // Theme tokens — same values used across the other redesigned pages.
 // Kept local so this file has no dependency on shared common/ components.
@@ -178,12 +179,18 @@ const SrRegister = () => {
   const applicationNoFromURL = searchParams.get("applicationNo");
   const transactionTypeIdFromURL = searchParams.get("transactionTypeId");
   const propertyCodeFromURL = searchParams.get("propertyCode");
+  const serviceNameFromURL = searchParams.get("serviceName");
   const modeFromURL = searchParams.get("mode");
+  const tenementNumberFromURL = searchParams.get("tenementNumber");
 
   // True only when we've arrived here via the "Edit Application" link on the view page.
   // The plain "New Application" flow never sets mode=edit, so it is completely unaffected.
   const isEditMode =
     modeFromURL === "edit" && !!applicationNoFromURL && !!transactionTypeIdFromURL;
+  const isAssessmentTenementFlow =
+    serviceNameFromURL === "Assessment" &&
+    !!applicationNoFromURL &&
+    !!tenementNumberFromURL;
 
   const { loading, setLoading, error, setError } = useApiState();
 
@@ -295,6 +302,28 @@ const SrRegister = () => {
     validationSchema: srRegisterFullFormSchema,
     onSubmit: () => { }, // submit handled manually
   });
+
+  // Assessment Society applications share the property address across their
+  // tenement entries. Prefill those shared values when a list entry is opened.
+  useEffect(() => {
+    if (isEditMode || !tenementNumberFromURL) return;
+    const sharedValues = {
+      transactionType: transactionTypeIdFromURL || "",
+      PropertyNumber: propertyCodeFromURL || "",
+      zoneKey: searchParams.get("zoneKey") || "",
+      gatKey: searchParams.get("gatKey") || "",
+      blockNo: searchParams.get("surveyGatBlockNo") || "",
+      societyName: searchParams.get("societyName") || "",
+      landmark: searchParams.get("landmark") || "",
+      village: searchParams.get("village") || "",
+      pinCode: searchParams.get("pincode") || "",
+    };
+    formik.setValues((current) => ({ ...current, ...sharedValues }));
+    setZoneKey(sharedValues.zoneKey);
+    setGatKey(sharedValues.gatKey);
+    // URL parameters are the source of these one-time initial values.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEditMode, tenementNumberFromURL]);
 
   // -----------------------------
   // Edit mode: fetch the existing application and prefill the form
@@ -565,11 +594,47 @@ const SrRegister = () => {
       const response = await submitPropertyTransaction(body);
 
       if (response?.applicationId) {
+        const hasDocuments = values.documents?.some(
+          (document) => Boolean(document.documentURLbase64),
+        );
+        showToastSuccess(
+          hasDocuments
+            ? "Application saved and documents uploaded successfully."
+            : "Application saved successfully.",
+        );
+
+        if (tenementNumberFromURL && applicationNoFromURL) {
+          saveAssessmentTenementProgress(
+            applicationNoFromURL,
+            tenementNumberFromURL,
+            response.applicationId,
+          );
+          sessionStorage.setItem(
+            "expandedAssessmentApplicationId",
+            applicationNoFromURL,
+          );
+          localStorage.setItem("assessmentDocumentQueue", JSON.stringify([{
+            transactionId: String(response.applicationId),
+            transactionTypeId: values.transactionType,
+            applicationId: applicationNoFromURL,
+            tenementNumber: Number(tenementNumberFromURL),
+          }]));
+          // Return to the tenement screen instead of the dashboard
+          localStorage.setItem(
+            "assessmentDocumentReturnPath",
+            `/ProcessPropertyAssessmentApplication?applicationNo=${encodeURIComponent(applicationNoFromURL)}`,
+          );
+          localStorage.setItem("applicationId", response.applicationId);
+          localStorage.setItem("transactionTypeId", values.transactionType);
+          navigate("/assessment-document");
+          return;
+        }
+
         localStorage.setItem("applicationId", response.applicationId);
         localStorage.setItem("transactionTypeId", values.transactionType);
 
         if (response?.responseMsg === "SR3") {
-          navigate("/GenerateSr3"); 
+          navigate("/GenerateSr3");
         } else {
           navigate("/assessment-document"); // existing flow, unchanged
         }
@@ -662,7 +727,29 @@ const SrRegister = () => {
                         <Typography sx={{ color: "#fff", fontWeight: 600, fontSize: 18 }}>
                           {labels.PropertyTransactions[lang]}
                         </Typography>
+                        {tenementNumberFromURL && (
+                          <Typography sx={{ color: "#D7E5F7", fontSize: 13, mt: 0.5 }}>
+                            Application {applicationNoFromURL} · Tenement {tenementNumberFromURL}
+                          </Typography>
+                        )}
                       </Box>
+
+                      {isAssessmentTenementFlow && (
+                        <Button
+                          variant="outlined"
+                          startIcon={<ArrowBackOutlined />}
+                          onClick={() => navigate("/ProcessPropertyAssessmentApplication")}
+                          sx={{
+                            color: "#fff",
+                            borderColor: "rgba(255,255,255,.65)",
+                            textTransform: "none",
+                            whiteSpace: "nowrap",
+                            "&:hover": { borderColor: "#fff", bgcolor: "rgba(255,255,255,.1)" },
+                          }}
+                        >
+                          {lang === "ma" ? "अर्जांकडे परत" : "Back to applications"}
+                        </Button>
+                      )}
 
                       {/* Shown only when opened from "Edit Application" */}
                       {isEditMode && (
