@@ -77,9 +77,10 @@ const ProtectedRoute = ({ routeName, element: Component, ...rest }) => {
     routeName === "CitizenSRDoc" ||
     routeName === "propertyTransactionApplicationObjection" ||
     routeName === "hearing-letter" ||
-  routeName === "CitizenConcessionApplication" ||
+    routeName === "CitizenConcessionApplication" ||
     routeName === "propertyTransactionApplicationSR3" ||
-    routeName === "GenerateSR3"
+    routeName === "GenerateSR3" ||
+    routeName === "PropertyTaxBill"
   ) {
     return <Component {...rest} />;
   }

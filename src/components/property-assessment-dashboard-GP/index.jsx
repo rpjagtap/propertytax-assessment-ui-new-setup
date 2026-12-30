@@ -172,7 +172,7 @@ const PropertyAssessmentDashboardGP = () => {
       try {
         setLoading(true);
         const [allProTransactionsRes, statesRes, zonesRes] = await Promise.all([
-          getAllProTransactions(),
+          getAllProTransactions({ serviceName: "Update" }),
           getPropertyTransactionStages(),
           getZoneByProfile(),
         ]);

@@ -68,7 +68,10 @@ const PropertyTranApplication = () => {
         const loadData = async () => {
             try {
                 setLoading(true);
-                const [allProTransactionsRes, zonesRes] = await Promise.all([getAllProTransactions(), getZoneByProfile()]);
+                const [allProTransactionsRes, zonesRes] = await Promise.all([
+                    getAllProTransactions({ serviceName: "Update" }),
+                    getZoneByProfile()
+                ]);
                 setAllTrsactions(allProTransactionsRes);
                 setZoneKeys(zonesRes.zoneLst);
                 if (zonesRes.zoneLst.length === 1) {
@@ -142,7 +145,7 @@ const PropertyTranApplication = () => {
     const handleSubmit = async () => {
         const { transactionTypeId, propertyCode, zoneKey, gatKey, applicantName, applicantMobile, applicantEmail } = formik.values;
         const body = {
-
+            applicationFromId:2, //application done through Gat pramukh
             requestId: generateUUID(),
             channelName: "PropertyTax",
             propertyTransactionVO: [

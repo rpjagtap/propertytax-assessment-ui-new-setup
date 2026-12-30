@@ -265,8 +265,11 @@ export const getWing = async () => {
   return response.data;
 };
 
-export const getAllProTransactions = async () => {
-  const response = await apiClient.get(`/master/get-all-property-transactions`);
+export const getAllProTransactions = async (params) => {
+  const response = await apiClient.get(
+    `/master/get-all-property-transactions`,
+    { params }
+  );
   return response.data;
 };
 

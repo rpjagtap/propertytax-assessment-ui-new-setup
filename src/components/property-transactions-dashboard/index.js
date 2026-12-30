@@ -140,7 +140,7 @@ const PropertyTransactionDashboard = () => {
       try {
         setLoading(true);
         const [allProTransactionsRes, zonesRes] = await Promise.all([
-          getAllProTransactions(),
+          getAllProTransactions({ serviceName: "Update" }),
           getZoneByProfile(),
         ]);
         setZoneKeys(zonesRes.zoneLst);

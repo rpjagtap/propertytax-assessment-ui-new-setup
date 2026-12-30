@@ -72,6 +72,7 @@ import PropertyTransactionApplicationSR3 from "./components/property-transaction
 import SthapatyaAddProperty from "./components/sthapatya-add-property";
 import GenerateSR3 from "./components/generate-sr-3";
 import ConcessionDashboardZo from "./components/concession-dashboard-zo";
+import PropertyTaxBill from "./components/property-tax-bill";
 
 const routes = [
   {
@@ -359,7 +360,11 @@ const routes = [
   {
     path: "GenerateSR3",
     component: GenerateSR3,
-  }
+  },
+  {
+    path: "PropertyTaxBill",
+    component: PropertyTaxBill,
+  },
   // Add other routes here
 ];
 

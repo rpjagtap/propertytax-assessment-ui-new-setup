@@ -5,6 +5,8 @@ import { ThemeProvider, CssBaseline } from "@mui/material"; // add this
 import theme from "./theme"; 
 
 import Login from "./components/auth-pages/login";
+import UserLogin from "./components/user-login";
+import UserVerifyOtp from "./components/user-login/verify-otp";
 import VerifyOtp from "./components/auth-pages/verify-otp";
 import NotFound from "./components/not-found";
 import UnAuthorized from "./components/unauthorized";
@@ -42,6 +44,8 @@ const App = () => {
           <Route path="*" element={<NotFound />} />
           <Route path="/" element={<Login />} />
           <Route path="/login" element={<Login />} />
+          <Route path="/user-login" element={<UserLogin />} />
+          <Route path="/user-login/verify-otp" element={<UserVerifyOtp />} />
           <Route path="/unauthorized" element={<UnAuthorized />} />
           <Route path="/verify-otp" element={<VerifyOtp />} />
           <Route path="/view-transfer-fee" element={<ViewTransferFee />} />
