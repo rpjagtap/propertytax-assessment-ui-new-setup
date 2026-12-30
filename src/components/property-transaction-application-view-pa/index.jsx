@@ -38,7 +38,7 @@ import FormTitle from "../form-fields/form-title";
 import { labels } from "../../lang/labels";
 import useApiState from "../common/useApiState";
 import {
-  viewPendingApplications,
+  getPendingTransactionAssessmentDetails,
   revertApplication,
   ViewProTransactionDoc,
 } from "../../services/assessment-services";
@@ -155,7 +155,7 @@ const PropertyTransactionApplicationViewPa = () => {
           applicationId: applicationNoFromURL,
         };
 
-        const response = await viewPendingApplications(payload);
+        const response = await getPendingTransactionAssessmentDetails(payload);
 
         if (response) {
           setResponseData(response);

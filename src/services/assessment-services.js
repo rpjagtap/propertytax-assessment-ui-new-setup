@@ -636,6 +636,16 @@ export const getTransactionDashboardZo = async (body) => {
   return response.data;
 };
 
+export const getAssessmentDashboardZo = async (body) => {
+  const response = await apiClient.post(
+    `/property-transactions/get-pending-transaction-assessment`,
+    body,
+  );
+  return response.data;
+};
+
+
+
 export const getPendingTransactionAssessment = async (body) => {
   const response = await apiClient.post(
     `/property-transactions/get-pending-transaction-assessment`,

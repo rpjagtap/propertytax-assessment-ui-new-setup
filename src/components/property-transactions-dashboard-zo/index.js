@@ -47,7 +47,7 @@ import {
   getAllProTransactions,
   getPropertyTransactionStages,
   getGatByZonekey,
-  getTransactionDashboardZo,
+  getAssessmentDashboardZo,
   getZoneByProfile,
 } from "../../services/assessment-services";
 import FormButtons from "../common/buttons";
@@ -61,6 +61,9 @@ const ROUTE_BY_TRANSACTION_TYPE = {
   11: "/UseTypeChangeProcess",
   14: "/PropertyMobileEmailChangeZo",
 };
+
+// Works whether a service returns the data itself or the whole Axios response
+const unwrap = (res) => res?.data ?? res;
 
 const PropertyTransactionDashboardZo = () => {
   const initialState = {
@@ -120,27 +123,44 @@ const PropertyTransactionDashboardZo = () => {
     setShowTable(false);
   }, [formik.values.formStatus]);
 
-  /* ---------- Initial data ---------- */
+  /* ---------- Initial data (each dropdown loads independently) ---------- */
   useEffect(() => {
     const loadData = async () => {
-      try {
-        setLoading(true);
-        const [allProTransactionsRes, statesRes, zonesRes] = await Promise.all([
-          getAllProTransactions(),
-          getPropertyTransactionStages(),
-          getZoneByProfile(),
-        ]);
-        setStages(statesRes);
-        setZoneKeys(zonesRes.zoneLst);
-        setAllTrsactions(allProTransactionsRes);
-        if (zonesRes.zoneLst.length === 1) {
-          formik.setFieldValue("zoneKey", zonesRes.zoneLst[0].value);
-        }
-      } catch (error) {
-        showToastError(getErrorMsg(error));
-      } finally {
-        setLoading(false);
+      setLoading(true);
+      const [txRes, stageRes, zoneRes] = await Promise.allSettled([
+        getAllProTransactions("Assessment"),
+        getPropertyTransactionStages(),
+        getZoneByProfile(),
+      ]);
+
+      if (txRes.status === "fulfilled") {
+        const list = unwrap(txRes.value);
+        setAllTrsactions(Array.isArray(list) ? list : []);
       }
+      if (stageRes.status === "fulfilled") {
+        const list = unwrap(stageRes.value);
+        setStages(Array.isArray(list) ? list : []);
+      }
+      if (zoneRes.status === "fulfilled") {
+        const zones = unwrap(zoneRes.value)?.zoneLst ?? [];
+        setZoneKeys(zones);
+        if (zones.length === 1) {
+          formik.setFieldValue("zoneKey", zones[0].value);
+        }
+      }
+
+      // Name each failing API in the console
+      [
+        ["getAllProTransactions", txRes],
+        ["getPropertyTransactionStages", stageRes],
+        ["getZoneByProfile", zoneRes],
+      ].forEach(([name, r]) => {
+        if (r.status === "rejected") {
+          console.error(name, r.reason?.response?.status, r.reason?.response?.data ?? r.reason);
+          showToastError(getErrorMsg(r.reason));
+        }
+      });
+      setLoading(false);
     };
     loadData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -155,9 +175,10 @@ const PropertyTransactionDashboardZo = () => {
         const gatRes = await getGatByZonekey({
           zoneKey: formik.values.zoneKey,
         });
-        setGatKeys(gatRes.gatLst);
-        if (gatRes.gatLst.length === 1) {
-          formik.setFieldValue("gatKey", gatRes.gatLst[0].value);
+        const gats = unwrap(gatRes)?.gatLst ?? [];
+        setGatKeys(gats);
+        if (gats.length === 1) {
+          formik.setFieldValue("gatKey", gats[0].value);
         }
       } catch (error) {
         showToastError(getErrorMsg(error));
@@ -183,11 +204,23 @@ const PropertyTransactionDashboardZo = () => {
       toDate,
       transactionTypeKey,
     };
+    console.log("Search request body:", body);
     try {
       setLoading(true);
-      const res = await getTransactionDashboardZo(body);
+      const res = await getAssessmentDashboardZo(body);
+      console.log("Dashboard response:", res);
+
+      const data = unwrap(res);
+      const list = data?.propertyTransactionVO;
+
+      // Records have no formStatus of their own, so take it from the response
       setPendingAppCountData(
-        Array.isArray(res?.propertyUpdateVO) ? res.propertyUpdateVO : []
+        Array.isArray(list)
+          ? list.map((item) => ({
+            ...item,
+            formStatus: item.formStatus ?? data.formStatus ?? formStatus,
+          }))
+          : []
       );
       setPage(1);
       setShowTable(true);
@@ -204,7 +237,7 @@ const PropertyTransactionDashboardZo = () => {
     const queryParams =
       `applicationNo=${encodeURIComponent(applicationId)}` +
       `&transactionTypeId=${encodeURIComponent(transactionTypeId)}` +
-      `&propertyCode=${encodeURIComponent(propertyCode)}` +
+      `&propertyCode=${encodeURIComponent(propertyCode ?? "")}` +
       `&appStatus=${encodeURIComponent(appStatus)}`;
 
     // Check appStatus first
@@ -217,8 +250,10 @@ const PropertyTransactionDashboardZo = () => {
     if (route) navigate(`${route}?${queryParams}`);
   };
 
+  // Both id and value are set so SelectInput can read either one
   const transactionsOptions = allTrsactions.map((item) => ({
     id: item.id,
+    value: item.id,
     label: item.marTransactionTypeName,
   }));
 
@@ -391,7 +426,8 @@ const PropertyTransactionDashboardZo = () => {
                     </Typography>
                   </Stack>
 
-                  {pendingAppCountData.length > rowsPerPage && (
+                  {/* Stays visible so the rows-per-page choice can be changed back */}
+                  {pendingAppCountData.length > 5 && (
                     <Stack direction="row" spacing={1.5} alignItems="center">
                       <Select
                         value={rowsPerPage}
@@ -465,6 +501,7 @@ const PropertyTransactionDashboardZo = () => {
                             <TableCell align="center">
                               <Link
                                 component="button"
+                                type="button"
                                 onClick={() =>
                                   handleCountClick(
                                     item.applicationId,
@@ -478,7 +515,7 @@ const PropertyTransactionDashboardZo = () => {
                                 {item.applicationId}
                               </Link>
                             </TableCell>
-                            <TableCell align="center">{item.propertyCode}</TableCell>
+                            <TableCell align="center">{item.propertyCode || "-"}</TableCell>
                             <TableCell align="center">{item.applicationDate}</TableCell>
                           </TableRow>
                         ))
