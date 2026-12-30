@@ -1264,6 +1264,14 @@ const TransferForm = () => {
                         }
                       }}
                       size="small"
+                          sx={{
+    color: "#333333",
+    "&.Mui-checked": {
+      color: "#222222",
+    },
+  }}
+
+
                     />
                     <Typography
                       variant="body2"
