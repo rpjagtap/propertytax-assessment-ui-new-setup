@@ -33,7 +33,9 @@ import {
   DocumentScannerOutlined,
   Height,
   Save,
+  Schema,
 } from "@mui/icons-material";
+import TransferApplicationWorkflow from "../application-workflow-transfer/transfer-workflow";
 import { Navigate } from "react-router-dom";
 import { labels } from "../../lang/labels";
 import TextInput from "../form-fields/text-input";
@@ -141,7 +143,7 @@ const TransferDashboardTable = ({
           transferId: item.transferId,
         })),
         revertFormVO: {
-          revertAction: "accept",
+          revertAction: "Accept",
           remark: remark,
         },
         propertyTransferMainId: data.propertyTransferMainId,
@@ -340,6 +342,7 @@ const TransferDashboardTable = ({
   const [openViewFee1, setOpenViewFee1] = useState(false);
   const [openSplitView, setOpenSplitView] = useState(false);
   const [openTransferView, setOpenTransferView] = useState(false);
+  const [openWorkflowModalId, setOpenWorkflowModalId] = useState("");
   const handleClickOpenFee = async () => {
     setOpenViewFee(true);
     try {
@@ -487,8 +490,18 @@ const TransferDashboardTable = ({
     }
   };
 
+  const handleOpenWorkflowModal = (id) => {
+    setOpenWorkflowModalId(id);
+  };
+
   return (
     <Box sx={{ overflowX: "auto", padding: 2 }}>
+      {openWorkflowModalId && (
+        <TransferApplicationWorkflow
+          setOpenWorkflowModalId={setOpenWorkflowModalId}
+          id={openWorkflowModalId}
+        />
+      )}
       {!openViewFee1 && !openSplitView && !openTransferView && (
         <>
           <Grid container spacing={2}>
@@ -768,8 +781,30 @@ const TransferDashboardTable = ({
                                             )}
                                           </>
                                         )}
+                                        <Button
+                                          variant="contained"
+                                          color="primary"
+                                          // onClick={() =>
+                                          //   setOpenWorkflowModalId(row.id)
+                                          // }
+                                          onClick={() =>
+                                            handleOpenWorkflowModal(
+                                              row.transferId ??
+                                              item.propertyTransferMainId
+                                            )
+                                          }
+
+                                          endIcon={<Schema />}
+                                          sx={{
+                                            padding: "6px 16px",
+                                            whiteSpace: "nowrap",
+                                          }}
+                                        >
+                                          Workflow
+                                        </Button>
                                       </Box>
                                     </TableCell>
+
                                   </TableRow>
                                 )
                               )}

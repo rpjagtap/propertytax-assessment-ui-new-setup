@@ -62,6 +62,21 @@ import {
 import TransferDashBoardTable from "./transfer-dashboard-table";
 import FormButtons from "../common/buttons";
 
+const isOlderThan7Days = (dateStr) => {
+  if (!dateStr) return false;
+  const dateOnly = String(dateStr).trim().split(/[\sT]/)[0];
+  const parts = dateOnly.split(/[/-]/);
+  let parsed;
+  if (parts.length === 3 && parts[0].length <= 2 && parts[2].length === 4) {
+    parsed = dayjs(`${parts[2]}-${parts[1].padStart(2, "0")}-${parts[0].padStart(2, "0")}`);
+  } else {
+    parsed = dayjs(dateStr);
+  }
+  if (!parsed.isValid()) return false;
+  const sevenDaysAgo = dayjs().startOf("day").subtract(7, "day");
+  return !parsed.startOf("day").isAfter(sevenDaysAgo);
+};
+
 const PropertyTransferDashBoard = () => {
   const oneMonthAgo = dayjs().subtract(1, "month");
 
@@ -221,7 +236,7 @@ const PropertyTransferDashBoard = () => {
           ? res.propertyTransferDetails
           : [],
       );
-      
+
       setShowTable(true);
     } catch (error) {
       // showToastError(getErrorMsg(error));
@@ -553,86 +568,93 @@ const PropertyTransferDashBoard = () => {
                         ) : (
                           <TableBody>
                             {filteredData.length ? (
-                              filteredData.map((item, index) => (
-                                <TableRow
-                                  key={index}
-                                  hover
-                                  sx={{
-                                    "& td": {
-                                      padding: "8px 12px",
-                                      fontSize: "13px",
-                                    },
-                                  }}
-                                >
-                                  <TableCell align="center">
-                                    {index + 1}
-                                  </TableCell>
+                              filteredData.map((item, index) => {
+                                const isOverdue = isOlderThan7Days(item.applicationDate);
+                                return (
+                                  <TableRow
+                                    key={index}
+                                    hover
+                                    sx={{
+                                      backgroundColor: isOverdue ? "#f66666ff !important" : undefined,
+                                      "&:hover": {
+                                        backgroundColor: isOverdue ? "rgb(246, 120, 120) !important" : undefined,
+                                      },
+                                      "& td": {
+                                        padding: "8px 12px",
+                                        fontSize: "13px",
+                                      },
+                                    }}
+                                  >
+                                    <TableCell align="center">
+                                      {index + 1}
+                                    </TableCell>
 
-                                  <TableCell align="left">
-                                    <Stack direction="row" spacing={1.2} alignItems="center">
-                                      <Avatar
-                                        sx={{
-                                          width: 28,
-                                          height: 28,
-                                          fontSize: 12,
-                                          bgcolor: "#E1F5EE",
-                                          color: "#0F6E56",
-                                        }}
-                                      >
-                                        <MapOutlined sx={{ fontSize: 15 }} />
-                                      </Avatar>
-                                      <span>{item.applicantName}</span>
-                                    </Stack>
-                                  </TableCell>
+                                    <TableCell align="left">
+                                      <Stack direction="row" spacing={1.2} alignItems="center">
+                                        <Avatar
+                                          sx={{
+                                            width: 28,
+                                            height: 28,
+                                            fontSize: 12,
+                                            bgcolor: "#E1F5EE",
+                                            color: "#0F6E56",
+                                          }}
+                                        >
+                                          <MapOutlined sx={{ fontSize: 15 }} />
+                                        </Avatar>
+                                        <span>{item.applicantName}</span>
+                                      </Stack>
+                                    </TableCell>
 
-                                  <TableCell align="center">
-                                    {item.applicationNo}
-                                  </TableCell>
+                                    <TableCell align="center">
+                                      {item.applicationNo}
+                                    </TableCell>
 
-                                  <TableCell align="center">
-                                    <Chip
-                                      size="small"
-                                      label={item.transferType}
-                                      sx={{ bgcolor: "#EEF2FA", color: "#12233F" }}
-                                    />
-                                  </TableCell>
-
-                                  <TableCell align="center">
-                                    {item.propertyCode}
-                                  </TableCell>
-                                  <TableCell align="center">
-                                    {item.applicantAddress}
-                                  </TableCell>
-                                  <TableCell align="center">
-                                    {item.applicationDate}
-                                  </TableCell>
-
-                                  <TableCell align="center">
-                                    <Link
-                                      onClick={() =>
-                                        handleCountClick(
-                                          item.appId,
-                                        )
-                                      }
-                                      component="button"
-                                      sx={{ fontWeight: 600, color: "#0F6E56" }}
-                                    >
-                                      {/* {item.appId} /{item.applicationCount} */}
-                                      {item.applicationCount}
-                                    </Link>
-
-                                    {/* Show Transfer Table */}
-                                    {showTrackTable && trackTableData && (
-                                      <TransferDashBoardTable
-                                        data={trackTableData}
-                                        handleBackClick={() =>
-                                          setShowTrackTable(false)
-                                        }
+                                    <TableCell align="center">
+                                      <Chip
+                                        size="small"
+                                        label={item.transferType}
+                                        sx={{ bgcolor: "#EEF2FA", color: "#12233F" }}
                                       />
-                                    )}
-                                  </TableCell>
-                                </TableRow>
-                              ))
+                                    </TableCell>
+
+                                    <TableCell align="center">
+                                      {item.propertyCode}
+                                    </TableCell>
+                                    <TableCell align="left">
+                                      {item.applicantAddress}
+                                    </TableCell>
+                                    <TableCell align="center">
+                                      {item.applicationDate}
+                                    </TableCell>
+
+                                    <TableCell align="center">
+                                      <Link
+                                        onClick={() =>
+                                          handleCountClick(
+                                            item.appId,
+                                          )
+                                        }
+                                        component="button"
+                                        sx={{ fontWeight: 600, color: "#0F6E56" }}
+                                      >
+                                        {/* {item.appId} /{item.applicationCount} */}
+                                        {item.applicationCount}
+                                      </Link>
+
+                                      {/* Show Transfer Table */}
+                                      {showTrackTable && trackTableData && (
+                                        <TransferDashBoardTable
+                                          data={trackTableData}
+                                          handleBackClick={() =>
+                                            setShowTrackTable(false)
+                                          }
+                                        />
+                                      )}
+                                    </TableCell>
+                                  </TableRow>
+                                );
+                              })
                             ) : (
                               <TableRow>
                                 <TableCell colSpan={7} align="center">
