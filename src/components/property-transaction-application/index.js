@@ -34,7 +34,7 @@ import {
 import FormButtons from "../common/buttons";
 
 
-const PropertyTranApplication = () => {
+const PropertyTranApplication =  ({ assessmentOnly = false }) => {
     const initialState = {
         transactionTypeId: "",
         zoneKey: "",
@@ -69,7 +69,7 @@ const PropertyTranApplication = () => {
             try {
                 setLoading(true);
                 const [allProTransactionsRes, zonesRes] = await Promise.all([
-                    getAllProTransactions({ serviceName: "Update" }),
+                    getAllProTransactions(assessmentOnly ? "Assessment" : "Update"),
                     getZoneByProfile()
                 ]);
                 setAllTrsactions(allProTransactionsRes);
@@ -85,7 +85,7 @@ const PropertyTranApplication = () => {
         };
         loadData();
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    }, [assessmentOnly]);
 
 
 
